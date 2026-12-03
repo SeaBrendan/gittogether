@@ -270,8 +270,10 @@ const VIEWS = {
       const hit = view.hit, hh = S.households.find((h) => h.people.includes(hit));
       ask = `<div class="ask"><p><b>${esc(hit.name)}</b> is already on ${esc(hh.people[0].name)}’s RSVP. Is that you?</p><div class="two"><button type="button" class="btn" data-pick="${esc(hit.name)}">Yes, that’s me</button><button type="button" class="btn sec" data-pick="${esc(view.pending)}">No</button></div></div>`;
     }
-    return head('Who are you?', false, 'who') + `<p class="sub">Tap your name. This phone remembers it. No sign-in.</p>
-      <div class="picker">${people().map((p) => `<button type="button" data-pick="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div>
+    // One name per household: the first person, who replies for everyone in it.
+    const heads = S.households.map((h) => h.people[0]).filter(Boolean);
+    return head('Who are you?', false, 'who') + `<p class="sub">Tap your name, or the name of whoever replies for your household. This phone remembers it. No sign-in.</p>
+      <div class="picker">${heads.map((p) => `<button type="button" data-pick="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div>
       <label class="f" for="newName">Not listed?<input id="newName" autocomplete="name" placeholder="Your name" value="${esc(view.pending || '')}"></label>
       ${ask || '<button type="button" class="btn" id="newGo">Continue</button>'}`;
   },
