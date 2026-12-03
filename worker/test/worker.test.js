@@ -262,3 +262,13 @@ test('planners can change their own name; the organiser sees the new name', asyn
   assert.equal((await call('PUT', '/api/me/name', { name: '' }, ok)).status, 400);
   assert.equal((await call('PUT', '/api/me/name', { name: 'x' })).status, 401);
 });
+
+test('removing a household also removes what it was bringing', async () => {
+  const ok = await owner();
+  const ev = await call('POST', '/api/events', { event: { title: 'Party' }, cats: CATS,
+    households: [{ id: 'h1', note: '', people: [person('p1', 'Brendan')] }, { id: 'h2', note: '', people: [person('p2', 'Dara')] }] }, ok);
+  const cat = ev.data.cats[0].id;
+  await call('POST', `/api/events/${ev.data.id}/ops`, { ops: [{ op: 'dish.add', dish: { id: 'd1', hid: 'h2', cat, title: 'Pie', desc: '', by: 'Dara' } }, { op: 'dish.add', dish: { id: 'd2', hid: 'h1', cat, title: 'Ham', desc: '', by: 'Brendan' } }] });
+  const r = await call('POST', `/api/events/${ev.data.id}/ops`, { ops: [{ op: 'household.remove', hid: 'h2' }] });
+  assert.deepEqual(r.data.dishes.map((d) => d.title), ['Ham']);
+});

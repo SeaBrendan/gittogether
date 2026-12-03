@@ -343,8 +343,8 @@ const VIEWS = {
       : fl ? stepbar(stepN, 'Add the event details', `Guests are already added from “${esc(fl.name)}”.`)
       : stepbar(stepN, 'Fill in the event details', P ? 'Guests: pick a guest list below, or skip it and people add themselves when they RSVP.' : 'Guests add themselves when they RSVP from the link you send.');
     return ehead(tm ? 'Edit saved event' : edit ? 'Edit event' : 'New event', f.icon, tm ? 'Save saved event' : edit ? 'Save event changes' : tp ? `Create event from ${tp.name}` : 'Create event') + stepTop + intro + `
-      ${P ? `<div class="lbl" style="margin-top:4px">${tm ? 'Guest lists to invite' : edit ? 'Invite more from a guest list' : 'Who’s invited?'}</div>
-      ${tp ? '' : `<p class="sub" style="margin:0 0 8px">${tm ? 'Everyone on these lists is added to each new event as “no reply yet”.' : edit ? 'Adds anyone on the list who isn’t on this event yet.' : 'Optional. Pick saved lists and those families can just tap their names to reply.'}</p>`}
+      ${P && !edit ? `<div class="lbl" style="margin-top:4px">${tm ? 'Guest lists to invite' : 'Who’s invited?'}</div>
+      ${tp ? '' : `<p class="sub" style="margin:0 0 8px">${tm ? 'Everyone on these lists is added to each new event as “no reply yet”.' : 'Optional. Pick saved lists and those families can just tap their names to reply.'}</p>`}
       ${tp ? (() => {
         const own = tp.lists.filter((id) => lists().some((l) => l.id === id)), names = own.map((id) => lists().find((l) => l.id === id).name);
         if (!own.length) return '';
@@ -354,7 +354,7 @@ const VIEWS = {
       })() : ''}
       <div class="chips" id="flists"><button type="button" class="chip newchip" id="newListF">+ New guest list</button>${listChips(f, true)}</div>
       <p class="sub" id="invSum" style="margin:8px 0 0">${inviteSummary(f, edit)}</p>
-      <div class="linksrow"><button type="button" class="recent" id="manageLists" style="margin-top:6px">Manage guest lists</button>${edit ? '<button type="button" class="recent" id="saveAsList" style="margin-top:6px">Save these guests as a list</button>' : ''}</div>` : ''}
+      <div class="linksrow"><button type="button" class="recent" id="manageLists" style="margin-top:6px">Manage guest lists</button></div>` : ''}
       <div class="lbl">Type of get-together</div>
       <div class="typerow">${EVENT_TYPES.map(([k, l]) => `<button type="button" data-ficon="${k}" aria-pressed="${f.icon === k}">${logo(k)}<span>${esc(l)}</span></button>`).join('')}</div>
       <label class="f${need && !e.title ? ' pick' : ''}" for="eTitle" id="eTitleL">Event name${miss(e.title, 'add one')}<input id="eTitle" value="${esc(e.title)}" placeholder="e.g. ${esc(typeLabel(f.icon))} at Nana’s" maxlength="120"></label>
@@ -366,6 +366,14 @@ const VIEWS = {
       <p class="sub" style="margin:0 0 4px">Roughly how many of each you’d like. “Any” means no target.</p>
       <div id="catRows">${catRowsHTML()}</div>
       <button type="button" class="plus" id="addCat">+ Add a category</button>
+      ${edit ? `<div class="lbl big" style="margin-top:28px">Guests on this event</div>
+      <p class="sub" style="margin:0 0 8px">Changes here are for this event only. Saved guest lists aren’t changed.</p>
+      <div id="gHH">${guestRowsHTML()}</div>
+      <button type="button" class="plus" id="gAddHH">+ Add a household</button>
+      ${P && lists().length ? `<div class="lbl" style="margin-top:16px">Add from a saved guest list</div>
+      <p class="sub" style="margin:0 0 8px">Adds anyone on that list who isn’t on this event yet.</p>
+      <div class="chips">${lists().map((l) => `<button type="button" class="chip" data-glist="${esc(l.id)}">+ ${esc(l.name)}</button>`).join('')}</div>` : ''}
+      ${P ? '<div class="linksrow"><button type="button" class="recent" id="saveAsList" style="margin-top:10px">Save these guests as a guest list</button></div>' : ''}` : ''}
       <p class="err" id="eErr"></p>
       ${tp ? `<div class="tpl-sum"><div id="tplSum"></div>
         <div class="tpl-save" id="tplSave" hidden>
@@ -528,7 +536,34 @@ function updTpl() {
     if (pm) { const has = !!$(iid).value.trim(); lab.classList.toggle('pick', !has); pm.hidden = has; }
   }
 }
-function openEdit() { open({ type: 'ev', mode: 'edit', form: true, f: { lists: [], icon: S.icon, cats: S.cats.map((c) => ({ ...c })) } }); }
+function openEdit() { open({ type: 'ev', mode: 'edit', form: true, f: { lists: [], icon: S.icon, cats: S.cats.map((c) => ({ ...c })), hh: clone(S.households) } }); }
+// The event's own guests, editable inside Edit event.
+function guestRowsHTML() {
+  const hh = view.f.hh;
+  if (!hh.length) return '<p class="sub">No one yet. People can still add themselves when they RSVP.</p>';
+  return CKEY + hh.map((h, hi) => `<div class="hh"><div class="hhh"><span>${h.people[0]?.name ? esc(h.people.length > 1 ? `${h.people[0].name}’s household` : h.people[0].name) : 'New household'}</span><button type="button" class="danger" data-ghrm="${hi}">Remove</button></div>
+    ${h.people.map((p, pi) => `<div class="lp"><button type="button" class="rmx" data-gprm="${hi}:${pi}" aria-label="Remove ${esc(p.name || 'person')}">${RMX}</button><span class="nmf">${pi === 0 ? CDOT : CGAP}<input data-gpname="${hi}:${pi}" value="${esc(p.name)}" placeholder="Name" aria-label="Name" maxlength="60"></span><button type="button" class="kid" data-gpkid="${hi}:${pi}" aria-pressed="${!!p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button></div>`).join('')}
+    <div class="add"><input id="gpAdd${hi}" data-gpaddin="${hi}" placeholder="Add a person" aria-label="Add a person" maxlength="60"><button type="button" data-gpadd="${hi}">Add</button></div></div>`).join('');
+}
+const redrawGuests = () => { $('gHH').innerHTML = guestRowsHTML(); };
+// What changed in the event's guests, as ops plus readable lines for the update message.
+function guestChanges(O, N) {
+  const ops = [], parts = [], fam = (h) => (h.people.length > 1 ? `${h.people[0].name}’s family` : h.people[0]?.name || 'a household');
+  N.forEach((h) => {
+    const o = O.find((x) => x.id === h.id);
+    if (!o) { if (h.people.length) { ops.push({ op: 'household.add', household: { ...h, people: h.people.map((p) => ({ ...p, name: p.name.trim() })) } }); parts.push(`invited ${fam(h)}`); } return; }
+    if (!h.people.length) { ops.push({ op: 'household.remove', hid: h.id }); parts.push(`removed ${fam(o)}`); return; }
+    const hops = rsvpOps({ ...o, dishes: [] }, { ...o, people: h.people.map((p) => ({ ...p, name: p.name.trim() })), dishes: [] }, false, h.id);
+    ops.push(...hops);
+    hops.forEach((x) => {
+      if (x.op === 'person.add') parts.push(`added ${x.person.name}`);
+      if (x.op === 'person.remove') parts.push(`removed ${o.people.find((p) => p.id === x.pid)?.name}`);
+      if (x.op === 'person.set' && x.fields.name) parts.push(`renamed ${o.people.find((p) => p.id === x.pid)?.name} to ${x.fields.name}`);
+    });
+  });
+  O.filter((o) => !N.some((h) => h.id === o.id)).forEach((o) => { ops.push({ op: 'household.remove', hid: o.id }); parts.push(`removed ${fam(o)}`); });
+  return { ops, parts };
+}
 function inviteText() {
   const E = S.event;
   return `You’re invited: ${E.title}\n${[fmtWhen(E), E.place].filter(Boolean).join('\n')}${E.host ? `\nHosted by ${E.host}` : ''}${E.details ? `\n\n${E.details}` : ''}\n\nTap the link to RSVP for your household and say what you’re bringing:\n${eventLink(S.id)}`;
@@ -566,6 +601,7 @@ function evDirty() {
   if (view.mode === 'setup' && f.tpl) { const c = tplChanges(); return !!(c && (c.date || c.L.length)); }
   if (view.mode === 'setup') return ['eTitle', 'eDate', 'eTime', 'ePlace', 'eDet'].some((id) => $(id)?.value.trim());
   const O = S.event, cur = { title: $('eTitle').value.trim(), date: $('eDate').value, time: $('eTime').value, place: $('ePlace').value.trim(), host: $('eHost').value.trim(), details: $('eDet').value.trim() };
+  if (f.hh && guestChanges(S.households, f.hh).ops.length) return true;
   return Object.keys(cur).some((k) => cur[k] !== (O[k] || '')) || f.icon !== S.icon || JSON.stringify(f.cats.map((c) => [c.id, c.name.trim(), c.target || 0])) !== JSON.stringify(S.cats.map((c) => [c.id, c.name, c.target || 0]));
 }
 async function saveEvent() {
@@ -617,13 +653,11 @@ async function saveEvent() {
     if (removed.length) parts.push(`removed ${removed.map((c) => c.name).join(', ')}`);
     const tweaked = cats.filter((c) => { const o = c.id && S.cats.find((x) => x.id === c.id); return o && (o.name !== c.name || o.target !== c.target); });
     if (tweaked.length) parts.push(`updated ${tweaked.map((c) => c.name).join(', ')}`);
-    const addH = fromLists(f.lists, S.households);
-    if (addH.length) parts.push(`invited ${addH.map((h) => h.people.length > 1 ? `${h.people[0].name}’s family` : h.people[0].name).join(', ')}`);
-    addH.joins.forEach((j) => parts.push(`invited ${j.people.map((p) => p.name).join(' and ')} with ${j.to}`));
+    if (f.hh.some((h) => h.people.some((p) => !p.name.trim()))) { busy = false; return err('Every guest needs a name.'); }
+    const g = guestChanges(S.households, f.hh);
+    parts.push(...g.parts);
     if (!parts.length) { close(); return snack('No changes'); }
-    const ops = [{ op: 'event.set', fields: E, icon: f.icon, cats: cats.map((c) => (c.id ? c : { name: c.name, target: c.target })), lists: f.lists },
-      ...addH.map((h) => ({ op: 'household.add', household: h })),
-      ...addH.joins.flatMap((j) => j.people.map((p) => ({ op: 'person.add', hid: j.hid, person: p })))];
+    const ops = [{ op: 'event.set', fields: E, icon: f.icon, cats: cats.map((c) => (c.id ? c : { name: c.name, target: c.target })), lists: [...new Set([...(S.lists || []), ...f.lists])] }, ...g.ops];
     await send(ops, `updated the event: ${parts.join('; ')}`);
     close(); openShare(parts);
   } catch (e) { err(e.message); } finally { busy = false; }
@@ -726,7 +760,7 @@ function openShare(lines) { open({ type: 'share', lines }); }
 // ---------- guest lists and saved events (stored with your planner) ----------
 const listSize = (l) => `${pl(l.households.length, 'household')} · ${pl(l.households.flat().length, 'person', 'people')}`;
 function openList(l, back) { const d = l ? clone(l) : { id: 'l' + uid(), name: '', households: [[]] }; open({ type: 'list', isNew: !l || !lists().some((x) => x.id === l.id), draft: d, orig: clone(d), back }); }
-function listFromEvent(back) { openList({ id: 'l' + uid(), name: `${S.event.title} guests`, households: S.households.map((h) => h.people.map((p) => ({ name: p.name, ...(p.kid ? { kid: true } : {}) }))) }, back); }
+function listFromEvent(back, hh = S.households) { openList({ id: 'l' + uid(), name: `${S.event.title} guests`, households: hh.filter((h) => h.people.length).map((h) => h.people.map((p) => ({ name: p.name, ...(p.kid ? { kid: true } : {}) }))) }, back); }
 async function saveLists(next) { P = await api('PUT', '/api/me/lists', { lists: next }); }
 async function saveTpls(next) { P = await api('PUT', '/api/me/tpls', { tpls: next }); }
 async function saveList() {
@@ -1016,9 +1050,25 @@ document.addEventListener('click', async (e) => {
     if (ds.flist) { const i = f.lists.indexOf(ds.flist); i < 0 ? f.lists.push(ds.flist) : f.lists.splice(i, 1); t.setAttribute('aria-pressed', f.lists.includes(ds.flist)); $('invSum').textContent = inviteSummary(f, view.mode === 'edit'); return; }
     if (t.id === 'newListF') { captureEv(); return openList(null, view); }
     if (t.id === 'manageLists') { captureEv(); return open({ type: 'lists', back: view }); }
-    if (t.id === 'saveAsList') { captureEv(); return listFromEvent(view); }
+    if (t.id === 'saveAsList') { captureEv(); return listFromEvent(view, f.hh || S.households); }
     if (t.id === 'addCat') { f.cats.push({ id: null, name: '', target: 0 }); $('catRows').innerHTML = catRowsHTML(); document.querySelector('#catRows .cr:last-child input').focus(); return; }
     if (t.id === 'eSave') return saveEvent();
+    if (f.hh) {
+      const ix = (v) => v.split(':').map(Number);
+      if (ds.ghrm !== undefined) { f.hh.splice(+ds.ghrm, 1); return redrawGuests(); }
+      if (ds.gprm) { const [a, b] = ix(ds.gprm); f.hh[a].people.splice(b, 1); if (!f.hh[a].people.length) f.hh.splice(a, 1); return redrawGuests(); }
+      if (ds.gpkid) { const [a, b] = ix(ds.gpkid); f.hh[a].people[b].kid = !f.hh[a].people[b].kid; return redrawGuests(); }
+      if (ds.gpadd !== undefined) { const inp = $('gpAdd' + ds.gpadd), v = inp.value.trim(); if (!v) return inp.focus(); f.hh[+ds.gpadd].people.push({ id: uid(), name: v, status: 'pending', kid: false }); redrawGuests(); return $('gpAdd' + ds.gpadd)?.focus(); }
+      if (t.id === 'gAddHH') { f.hh.push({ id: uid(), note: '', people: [] }); redrawGuests(); return $('gpAdd' + (f.hh.length - 1))?.focus(); }
+      if (ds.glist) {
+        const add = fromLists([ds.glist], f.hh);
+        add.joins.forEach((j) => f.hh.find((h) => h.id === j.hid)?.people.push(...j.people));
+        f.hh.push(...add);
+        if (!f.lists.includes(ds.glist)) f.lists.push(ds.glist);
+        const n = add.flatMap((h) => h.people).length + add.joins.reduce((k, j) => k + j.people.length, 0);
+        redrawGuests(); return snack(n ? `Added ${pl(n, 'person', 'people')}. Tap ✓ to save.` : 'Everyone on that list is already on this event');
+      }
+    }
   }
   if (ds.icon) {
     const k = ds.icon; close();
@@ -1071,6 +1121,7 @@ document.addEventListener('input', (e) => {
     if (x.dataset.lpname) { const [a, b] = x.dataset.lpname.split(':').map(Number); view.draft.households[a][b].name = x.value; }
   }
   if (x.dataset.catname !== undefined && view?.f) view.f.cats[+x.dataset.catname].name = x.value;
+  if (view?.type === 'ev' && x.dataset.gpname) { const [a, b] = x.dataset.gpname.split(':').map(Number); view.f.hh[a].people[b].name = x.value; return; }
   if (view?.type === 'ev') { if (x.id === 'tplNewName') view.f.tplNewName = x.value; else updTpl(); }
   if (x.id === 'msg') { fit(); $('waGo').href = waLink(x.value); }
 });
@@ -1085,6 +1136,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   const x = e.target;
   if (x.id === 'addName') { e.preventDefault(); $('addGo').click(); }
+  if (x.dataset.gpaddin !== undefined) { e.preventDefault(); document.querySelector(`[data-gpadd="${x.dataset.gpaddin}"]`)?.click(); }
   if (x.dataset.lpaddin !== undefined) { e.preventDefault(); document.querySelector(`[data-lpadd="${x.dataset.lpaddin}"]`)?.click(); }
   if (x.id === 'newName') { e.preventDefault(); $('newGo')?.click(); }
 });

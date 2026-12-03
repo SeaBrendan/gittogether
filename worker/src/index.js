@@ -132,6 +132,7 @@ export function applyOps(doc, ops) {
       case 'household.remove': {
         const hid = id(o.hid, 'household id');
         doc.households = doc.households.filter((h) => h.id !== hid);
+        doc.dishes = doc.dishes.filter((d) => d.hid !== hid);
         break;
       }
       case 'household.note': {
