@@ -207,3 +207,15 @@ test('a turned-off manager cannot move their planner', async () => {
   assert.equal((await call('POST', '/api/move', { code: mv.data.code })).status, 403);
   assert.equal((await call('POST', '/api/me/move', null, mary)).status, 403);
 });
+
+test('a new move link cancels the earlier one, so a planner can never end up in two places', async () => {
+  const ok = await owner();
+  const first = (await call('POST', '/api/me/move', null, ok)).data.code;
+  const second = (await call('POST', '/api/me/move', null, ok)).data.code;
+  assert.equal((await call('POST', '/api/move', { code: first })).status, 410, 'earlier link cancelled');
+  const moved = await call('POST', '/api/move', { code: second });
+  assert.equal(moved.status, 200);
+  assert.equal((await call('GET', '/api/me', null, ok)).status, 401);
+  assert.equal((await call('GET', '/api/me', null, moved.data.key)).status, 200);
+  assert.ok(!('moveHash' in moved.data.planner));
+});
