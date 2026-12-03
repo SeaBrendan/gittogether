@@ -361,6 +361,7 @@ const VIEWS = {
       : fl ? stepbar(stepN, 'Add the event details', `Guests are already added from “${esc(fl.name)}”.`)
       : stepbar(stepN, 'Fill in the event details', P ? 'Guests: pick a guest list below, or skip it and people add themselves when they RSVP.' : 'Guests add themselves when they RSVP from the link you send.');
     return ehead(tm ? 'Edit saved event' : edit ? 'Edit event' : 'New event', f.icon, tm ? 'Save saved event' : edit ? 'Save event changes' : tp ? `Create event from ${tp.name}` : 'Create event') + stepTop + intro + `
+      ${f.acc ? `<div class="lbl" style="margin-top:4px">Who can edit this event?</div><div class="access" id="accRows" style="margin-bottom:20px">${accessHTML()}</div>` : ''}
       ${P && !edit ? `<div class="lbl" style="margin-top:4px">${tm ? 'Guest lists to invite' : 'Who’s invited?'}</div>
       ${tp ? '' : `<p class="sub" style="margin:0 0 8px">${tm ? 'Everyone on these lists is added to each new event as “no reply yet”.' : 'Optional. Pick saved lists and those families can just tap their names to reply.'}</p>`}
       ${tp ? (() => {
@@ -383,7 +384,6 @@ const VIEWS = {
       <p class="sub" style="margin:0 0 4px">Roughly how many of each you’d like. “Any” means no target.</p>
       <div id="catRows">${catRowsHTML()}</div>
       <button type="button" class="plus" id="addCat">+ Add a category</button>
-      ${f.acc ? `<div class="lbl" style="margin-top:24px">Who can edit this event?</div><div class="access" id="accRows">${accessHTML()}</div>` : ''}
       ${edit ? `<div class="lbl big" style="margin-top:28px">Guests on this event</div>
       <p class="sub" style="margin:0 0 8px">Changes here are for this event only. Saved guest lists aren’t changed.</p>
       <div id="gHH">${guestRowsHTML()}</div>
