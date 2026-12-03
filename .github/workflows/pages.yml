@@ -1,0 +1,32 @@
+# Optional: publish the page (web/) to GitHub Pages.
+# Only needed if you want the page on GitHub Pages instead of having the Worker serve it.
+# This file takes effect when gittogether/ is the root of its own repository.
+# Then: repository Settings > Pages > Source: GitHub Actions, and set web/config.js
+# to the Worker's address and the Worker's ALLOWED_ORIGIN to your Pages address.
+name: Publish page to GitHub Pages
+on:
+  push:
+    branches: [main]
+    paths: ['web/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deployment
+        uses: actions/deploy-pages@v4

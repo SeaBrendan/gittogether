@@ -1,0 +1,979 @@
+/* GitTogether: the page. All data lives behind the gatekeeper (see ../worker). */
+{
+const API = (window.POTLUCK_API || '').replace(/\/$/, '');
+const $ = (id) => document.getElementById(id);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const SP = window.POTLUCK_STORE_PREFIX || '';
+const store = {
+  get(k) { try { return localStorage.getItem(SP + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(SP + k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(SP + k); } catch {} },
+};
+const pl = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const uid = () => { const a = new Uint8Array(9); crypto.getRandomValues(a); return Array.from(a, (b) => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 56]).join(''); };
+
+const DEFAULT_CATS = [{ name: 'Mains', target: 4 }, { name: 'Sides', target: 4 }, { name: 'Salads', target: 2 }, { name: 'Desserts', target: 3 }, { name: 'Drinks', target: 3 }, { name: 'Plates & cups', target: 1 }];
+const LABEL = { going: 'Going', maybe: 'Maybe', no: 'No' };
+const PHRASE = { going: 'is going', maybe: 'is a maybe', no: 'can’t make it', pending: 'hasn’t replied yet' };
+
+// ---------- state ----------
+const qs = new URLSearchParams(location.search);
+const BASE = location.origin + location.pathname.replace(/index\.html$/, '');
+let EID = qs.get('e');
+const START = qs.get('start');
+let PK = store.get('potluck-planner') || '';      // this phone's planner key, if it has one
+let P = null;                                      // the planner (lists, saved events, my events, shared planners)
+let plannerOff = false;
+let S = null;                                      // the open event
+let me = store.get('potluck-me') || '';
+let view = null, flashId = null, busy = false, loadErr = '';
+
+const eventLink = (id) => `${BASE}?e=${id}`;
+// Change the address bar without reloading (ignored where the browser doesn't allow it).
+const go = (url, replace) => { try { history[replace ? 'replaceState' : 'pushState'](null, '', url + location.hash); } catch {} };
+const lists = () => P?.lists || [];
+const tpls = () => P?.tpls || [];
+const isOwner = () => P?.role === 'owner';
+
+async function api(method, path, body) {
+  const headers = { 'content-type': 'application/json' };
+  if (PK) headers['x-planner-key'] = PK;
+  let res;
+  try { res = await fetch(API + path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
+  catch { const e = new Error('Couldn’t reach the server. Check your connection and try again.'); e.status = 0; throw e; }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.status = res.status; throw e; }
+  return data;
+}
+function remember(doc) {
+  let v = []; try { v = JSON.parse(store.get('potluck-visited')) || []; } catch {}
+  v = [{ id: doc.id, title: doc.event.title, date: doc.event.date }, ...v.filter((x) => x.id !== doc.id)].slice(0, 30);
+  store.set('potluck-visited', JSON.stringify(v));
+}
+
+// ---------- event helpers ----------
+const catName = (id) => S?.cats.find((c) => c.id === id)?.name || '';
+const people = () => (S ? S.households.flatMap((h) => h.people) : []);
+const mine = () => (me && S ? S.households.find((h) => h.people.some((p) => p.name.toLowerCase() === me.toLowerCase())) : null);
+function fmtWhen(e) {
+  if (!e || !e.date) return e?.time ? fmtTime(e.time) : '';
+  const d = new Date(e.date + 'T' + (e.time || '12:00'));
+  if (isNaN(d)) return e.date;
+  const day = d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  return e.time ? `${day} · ${fmtTime(e.time)}` : day;
+}
+function fmtTime(t) { const [h, m] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')}${h < 12 ? 'am' : 'pm'}`; }
+function tally() {
+  const ps = people(), g = ps.filter((p) => p.status === 'going');
+  return {
+    going: g.length, adults: g.filter((p) => !p.kid).length, kids: g.filter((p) => p.kid).length, maybe: ps.filter((p) => p.status === 'maybe').length,
+    families: S.households.filter((h) => h.people.some((p) => p.status === 'going')).length,
+    waiting: S.households.filter((h) => h.people.length && h.people.every((p) => p.status === 'pending')),
+  };
+}
+const needed = () => S.cats.map((c) => ({ ...c, left: c.target - S.dishes.filter((d) => d.cat === c.id).length })).filter((c) => c.target && c.left > 0);
+const when = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' hr ago' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
+
+// ---------- logos ----------
+const I = (d, bg) => ({ d, bg });
+const LOGOS = {
+  potluck: I('<path d="M11 4.5c-1.6 2 1.6 3 0 5M16 3.5c-1.6 2 1.6 3 0 5M21 4.5c-1.6 2 1.6 3 0 5M6 14.5h20M14 12.5h4M8 14.5v8a4.5 4.5 0 0 0 4.5 4.5h7a4.5 4.5 0 0 0 4.5-4.5v-8M8 18H4.5M24 18h3.5"/>', '#ff7a2f'),
+  rsvp: I('<rect x="4" y="7" width="24" height="18" rx="3"/><path d="M5 9l11 8 11-8"/><circle cx="24" cy="24" r="6" fill="#12a06a" stroke="#fff"/><path d="M21.3 24l1.9 1.9 3.6-3.7"/>', '#12a06a'),
+  dish: I('<path d="M4 16h24a12 10 0 0 1-24 0zM11 5c-1.4 1.8 1.4 2.7 0 4.5M16 4c-1.4 1.8 1.4 2.7 0 4.5M21 5c-1.4 1.8 1.4 2.7 0 4.5M9 27h14"/>', '#e8505b'),
+  who: I('<circle cx="16" cy="11" r="5"/><path d="M6.5 27c1.2-5.2 5-7.5 9.5-7.5s8.3 2.3 9.5 7.5"/>', '#7a5af8'),
+  menu: I('<path d="M10 9h14M10 16h14M10 23h10"/><circle cx="6" cy="9" r=".8"/><circle cx="6" cy="16" r=".8"/><circle cx="6" cy="23" r=".8"/>', '#d99a00'),
+  hist: I('<circle cx="16" cy="16" r="11"/><path d="M16 9.5V16l4.5 3"/>', '#4f6f95'),
+  share: I('<path d="M7 7h18a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H14l-6 5v-5H7a3 3 0 0 1-3-3V10a3 3 0 0 1 3-3z"/><path d="M11 15h10M16 10.5V19.5"/>', '#1f9d55'),
+  christmas: I('<path d="M16 3.5l-7.5 9.5h4L6 21.5h20l-6.5-8.5h4z"/><path d="M14 21.5V27h4v-5.5"/>', '#1f8f4e'),
+  birthday: I('<rect x="6" y="15" width="20" height="12" rx="2"/><path d="M6 20.5c2.5 2 5 2 7.5 0s5-2 7.5 0 3.5 2 5 0M11 15v-4M16 15v-4M21 15v-4M11 6.5v.5M16 6.5v.5M21 6.5v.5"/>', '#e64980'),
+  bbq: I('<path d="M5 12h22a11 8 0 0 1-22 0z"/><path d="M10.5 19l-3 8M21.5 19l3 8M16 20v7M12 3.5c-1.4 1.8 1.4 2.7 0 4.5M20 3.5c-1.4 1.8 1.4 2.7 0 4.5"/>', '#d9480f'),
+  picnic: I('<path d="M5 14h22l-2.5 12h-17z"/><path d="M10 14a6 6 0 0 1 12 0M6.3 20h19.4M12 14l1.2 12M20 14l-1.2 12"/>', '#2b8a3e'),
+  thanksgiving: I('<path d="M7 25C7 13 15 6 26 6c0 11-7 19-19 19z"/><path d="M7 25l12-12M12 20h5M15 17v-5"/>', '#b5651d'),
+  gamenight: I('<g transform="rotate(-12 10 13)"><rect x="3" y="3.5" width="14" height="19" rx="2.2"/><path d="M10 9l2.6 4-2.6 4-2.6-4z" fill="currentColor" stroke="none"/></g><rect x="14.5" y="13.5" width="14" height="14" rx="3" fill="#0b7285"/><circle cx="18.5" cy="17.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="21.5" cy="20.5" r="1.4" fill="currentColor" stroke="none"/><circle cx="24.5" cy="23.5" r="1.4" fill="currentColor" stroke="none"/>', '#0b7285'),
+  easter: I('<path d="M16 4c-6 0-10 9-10 15a10 8.5 0 0 0 20 0c0-6-4-15-10-15z"/><path d="M6.6 17l3.1 2 3.1-2 3.2 2 3.1-2 3.1 2 3.1-2"/>', '#9c6ade'),
+  newyear: I('<path d="M16 4v6M16 22v6M4 16h6M22 16h6M7.5 7.5l4.2 4.2M20.3 20.3l4.2 4.2M24.5 7.5l-4.2 4.2M11.7 20.3l-4.2 4.2"/>', '#3b5bdb'),
+  wedding: I('<circle cx="12" cy="20" r="7"/><circle cx="20" cy="20" r="7"/><path d="M14 5h4l2 3-4 4-4-4z"/>', '#b08d2e'),
+  baby: I('<rect x="11" y="10" width="10" height="17" rx="4"/><path d="M13 10V7.5a3 3 0 0 1 6 0V10M11 16h4M11 20h4"/>', '#3d8fd1'),
+  graduation: I('<path d="M3 12l13-6 13 6-13 6z"/><path d="M9 15v6c0 2 3.5 3.5 7 3.5s7-1.5 7-3.5v-6M27 12.5v7"/>', '#495057'),
+  gameday: I('<circle cx="16" cy="16" r="11"/><path d="M16 11l4.3 3.1-1.6 5h-5.4l-1.6-5zM16 5v6M26.5 13l-6.2 1.1M22.5 25l-3.8-5.9M9.5 25l3.8-5.9M5.5 13l6.2 1.1"/>', '#1971c2'),
+  dinner: I('<path d="M10 4h12c0 7-2.5 11-6 11s-6-4-6-11zM16 15v10M11 27h10"/>', '#a61e4d'),
+  family: I('<circle cx="11" cy="10" r="4"/><circle cx="22" cy="12" r="3.2"/><path d="M3.5 26c.8-5 3.7-8 7.5-8s6.7 3 7.5 8M17.5 20.5c1.2-1.8 2.8-2.8 4.5-2.8 3 0 5.2 2.6 6 7"/>', '#0ca678'),
+};
+const EVENT_TYPES = [['potluck', 'Potluck'], ['christmas', 'Christmas'], ['thanksgiving', 'Thanksgiving'], ['birthday', 'Birthday'], ['bbq', 'BBQ'], ['picnic', 'Picnic'], ['gamenight', 'Game night'], ['easter', 'Easter'], ['newyear', 'New Year'], ['wedding', 'Wedding'], ['baby', 'Baby shower'], ['graduation', 'Graduation'], ['gameday', 'Game day'], ['dinner', 'Dinner party'], ['family', 'Reunion']];
+const typeLabel = (k) => (EVENT_TYPES.find((e) => e[0] === k) || [, 'Event'])[1];
+const logo = (k) => { const L = LOGOS[k] || LOGOS.potluck; return `<span class="logo" style="background:${L.bg}"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${L.d}</svg></span>`; };
+const CLOSE = '<button type="button" class="x" data-close aria-label="Close this window"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5l10 10M15 5L5 15" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>Close</button>';
+const RMX = '<span><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span>';
+const OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CX = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
+const PENCIL = '<span class="edit" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>';
+const stepbar = (n, t, m) => `<div class="stepbar"><div class="n">Step ${n}</div><div class="t">${esc(t)}</div>${m ? `<p>${m}</p>` : ''}</div>`;
+const ehead = (t, k, okLabel) => `<div class="sh"><div class="brand">${logo(k)}<h2>${esc(t)}</h2></div><div class="acts"><button type="button" class="okbtn" data-ok aria-label="${esc(okLabel)}">${OK}</button><button type="button" class="cxbtn" data-cancel aria-label="Cancel and discard changes">${CX}</button></div></div>`;
+const head = (t, back, k = 'rsvp') => back
+  ? `<div class="sh"><button type="button" class="back" data-back>‹ Back</button>${CLOSE}</div><div class="brand" style="margin:8px 0 14px">${logo(k)}<h2 style="font-size:24px;letter-spacing:-.02em;margin:0">${esc(t)}</h2></div>`
+  : `<div class="sh"><div class="brand">${logo(k)}<h2>${esc(t)}</h2></div>${CLOSE}</div>`;
+
+let st;
+function snack(msg) {
+  clearTimeout(st);
+  $('snackHost').innerHTML = `<div class="snack" role="status"><span>${esc(msg)}</span></div>`;
+  st = setTimeout(() => { $('snackHost').innerHTML = ''; }, 4500);
+}
+
+// ---------- the page ----------
+function homeEventsHTML() {
+  let visited = []; try { visited = JSON.parse(store.get('potluck-visited')) || []; } catch {}
+  const all = [...(P?.events || []), ...visited].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i);
+  if (!all.length) return '';
+  const now = new Date().toISOString().slice(0, 10);
+  all.sort((a, b) => (b.date || '9999').localeCompare(a.date || '9999'));
+  return `<div class="lbl" style="margin-top:28px">Your events</div>` + all.map((e) => `<a class="home-ev" href="${esc(eventLink(e.id))}"><span class="t">${esc(e.title)}</span><span class="m">${esc(fmtWhen(e) || 'No date yet')}${e.date && e.date < now ? ' · finished' : ''}</span></a>`).join('');
+}
+function render() {
+  const has = !!S;
+  $('eventHead').hidden = !has; $('eventBody').hidden = !has; $('welcome').hidden = has;
+  $('eventLogo').innerHTML = logo(has ? S.icon : 'potluck') + (has ? PENCIL : '');
+  $('eventLogo').disabled = !has;
+  $('kindLabel').textContent = has ? typeLabel(S.icon) : 'GitTogether';
+  $('kindPage').textContent = has ? 'Event page' : 'Planner';
+  for (const id of ['listsBtn', 'listsBtn2', 'tplsBtn', 'tplsBtn2']) $(id).hidden = !P;
+  $('plannerBtn').hidden = $('plannerBtn2').hidden = !isOwner();
+  $('homeLink').hidden = !P;
+  if (!has) {
+    document.title = 'GitTogether';
+    $('mainBtn').hidden = !P;
+    $('mainBtn').textContent = 'Set up event';
+    $('wLinks').hidden = !P;
+    $('wNote').innerHTML = loadErr && P ? `<div class="offline">That event link didn\u2019t work. ${esc(loadErr)}</div>` : '';
+    if (loadErr && !P) { $('wTitle').textContent = 'Event not found'; $('wText').textContent = loadErr; }
+    else if (P) { $('wTitle').textContent = 'Plan a get-together'; $('wText').textContent = 'Set up the event, then share the link in your family WhatsApp group. Everyone can RSVP for their household and say what they’re bringing.'; }
+    else { $('wTitle').textContent = 'GitTogether'; $('wText').textContent = plannerOff ? 'Your planner has been turned off, so you can’t set up new events. You can still open event links.' : 'To set up events you need a setup link from the organiser. If someone sent you an event link, open that instead.'; }
+    $('homeEvents').innerHTML = homeEventsHTML();
+    return;
+  }
+  const E = S.event;
+  document.title = E.title;
+  $('mainBtn').hidden = false;
+  $('evTitle').textContent = E.title;
+  $('evWhen').textContent = [fmtWhen(E), E.place].filter(Boolean).join(' · ');
+  const det = [E.host ? `Hosted by ${E.host}` : '', E.details].filter(Boolean).join('. ');
+  $('evDetails').hidden = !det; $('evDetails').textContent = det;
+  $('meBtn').innerHTML = me ? `You're <b>${esc(me)}</b> · change` : '<b>Who are you?</b>';
+  const T = tally();
+  $('stats').innerHTML = `<span class="n">${T.going}</span><span class="l">going</span><span class="r"><b class="fig">${pl(T.families, 'family', 'families')}</b> · <b class="fig">${pl(T.adults, 'adult')}</b> · <b class="fig">${pl(T.kids, 'kid')}</b></span><span class="r">${T.maybe} maybe · ${pl(S.dishes.length, 'dish', 'dishes')}${T.waiting.length ? ` · waiting on ${pl(T.waiting.length, 'family', 'families')}` : ''}</span>`;
+  const nd = needed();
+  $('need').innerHTML = `<div class="h"><span>Still needed</span><button type="button" id="menuBtn">Full menu</button></div>` +
+    (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>');
+  const my = mine();
+  const waitingH = T.waiting;
+  const names = (h) => h.people.map((p) => `<span class="nm ${p.status}"><span class="dot ${p.status}"></span>${esc(p.name)}</span>`).join('') + (h === my ? '<span class="you">YOU</span>' : '');
+  $('list').innerHTML = S.households.filter((h) => !waitingH.includes(h)).map((h) => {
+    const going = h.people.filter((p) => p.status === 'going').length;
+    const ds = S.dishes.filter((d) => d.hid === h.id);
+    return `<li><button type="button" class="row" data-h="${esc(h.id)}" data-id="${esc(h.id)}">
+      <div class="a"><span class="names">${names(h)}</span><span class="cnt">${going ? going + ' going' : 'not coming'}</span></div>
+      ${ds.length ? `<div class="food">${ds.map((d) => `<div><b>${esc(d.title)}</b> · ${esc(catName(d.cat))}</div>`).join('')}</div>` : '<div class="none">Not bringing anything yet</div>'}
+    </button></li>`;
+  }).join('') || '<li class="none" style="padding:16px 0">Nobody has replied yet.</li>';
+  $('wait').innerHTML = waitingH.length ? `<div class="h"><span>Waiting to hear from</span><span>${waitingH.length}</span></div><ul class="list">${waitingH.map((h) => `<li><button type="button" class="row" data-h="${esc(h.id)}" data-id="${esc(h.id)}"><div class="a"><span class="names">${names(h)}</span><span class="cnt">No reply yet</span></div></button></li>`).join('')}</ul>` : '';
+  $('mainBtn').textContent = my && !my.people.every((p) => p.status === 'pending') ? 'Edit my RSVP' : 'RSVP';
+  if (flashId) { document.querySelector(`[data-id="${CSS.escape(flashId)}"]`)?.classList.add('flash'); flashId = null; }
+}
+
+// ---------- windows ----------
+function open(v) { view = v; redraw(true); }
+function close() { view = null; $('layer').innerHTML = ''; }
+function redraw(first) {
+  if (!view) return;
+  if (view.form && !first) return; // never rebuild a form someone is typing in
+  const old = document.querySelector('.sheet'), top = old?.scrollTop || 0;
+  $('layer').innerHTML = `<div class="scrim" id="scrim"><div class="sheet pad" role="dialog" aria-modal="true">${VIEWS[view.type]()}</div></div>`;
+  const sh = document.querySelector('.sheet');
+  if (!first) { sh.style.animation = 'none'; sh.scrollTop = top; }
+  fit();
+  if (view.type === 'ev') updTpl();
+}
+const backOrClose = () => (view?.back ? open(view.back) : close());
+const isEditView = () => view && ['h', 'ev', 'dish', 'list', 'tpl'].includes(view.type);
+const rctx = () => ({ hid: view.hid, isNew: view.isNew, draft: view.draft, orig: view.orig });
+function fit() { const m = $('msg'); if (m) { m.style.height = 'auto'; m.style.height = (m.scrollHeight + 4) + 'px'; } }
+function waLink(txt) { return 'https://wa.me/?text=' + encodeURIComponent(txt); }
+function msgBlock(txt, closeLabel = 'Not now') {
+  return `<textarea class="msg" id="msg" aria-label="Message">${esc(txt)}</textarea>
+    <a class="btn" id="waGo" href="${esc(waLink(txt))}" target="_blank" rel="noopener">Open WhatsApp</a>
+    <div class="links"><button type="button" class="danger" data-close>${closeLabel}</button><button type="button" class="danger" id="copy">Copy text</button></div>`;
+}
+
+const VIEWS = {
+  redeem() {
+    return head('Welcome', false, 'family') + `<p class="sub">This link sets up your own planner on this phone, so you can create events, guest lists and saved events. It works once.</p>
+      <div class="note-box">Afterwards, bookmark this page or add it to your home screen in this same browser. Your planner lives on this phone.</div>
+      <label class="f" for="rName">Your name<input id="rName" autocomplete="name" placeholder="Your name" value="${esc(me)}"></label>
+      <p class="err" id="rErr"></p>
+      <button type="button" class="btn" id="rGo">Set up my planner</button>`;
+  },
+  who() {
+    let ask = '';
+    if (view.pending) {
+      const hit = view.hit, hh = S.households.find((h) => h.people.includes(hit));
+      ask = `<div class="ask"><p><b>${esc(hit.name)}</b> is already on ${esc(hh.people[0].name)}’s RSVP. Is that you?</p><div class="two"><button type="button" class="btn" data-pick="${esc(hit.name)}">Yes, that’s me</button><button type="button" class="btn sec" data-pick="${esc(view.pending)}">No</button></div></div>`;
+    }
+    return head('Who are you?', false, 'who') + `<p class="sub">Tap your name. This phone remembers it. No sign-in.</p>
+      <div class="picker">${people().map((p) => `<button type="button" data-pick="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div>
+      <label class="f" for="newName">Not listed?<input id="newName" autocomplete="name" placeholder="Your name" value="${esc(view.pending || '')}"></label>
+      ${ask || '<button type="button" class="btn" id="newGo">Continue</button>'}`;
+  },
+  h() {
+    const D = view.draft, h = view.hid && S.households.find((x) => x.id === view.hid);
+    const title = view.isNew || h === mine() ? 'Your RSVP' : `${(h || D).people[0]?.name || 'This'}’s RSVP`;
+    return ehead(title, 'rsvp', 'Save RSVP') + `<p class="sub">Make your changes, then tap ✓ to save or ✕ to cancel. Anyone in the family can update this.</p>
+      <div class="lbl">Who’s coming</div>
+      ${D.people.map((p) => `<div class="p">
+        <button type="button" class="rmx" data-rmp="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">${RMX}</button>
+        <input aria-label="Name" value="${esc(p.name)}" data-rename="${esc(p.id)}" maxlength="60">
+        <button type="button" class="kid" data-kid="${esc(p.id)}" aria-pressed="${p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button>
+        <div class="seg" role="group" aria-label="${esc(p.name)}">${['going', 'maybe', 'no'].map((s) => `<button type="button" data-s="${s}" data-st="${esc(p.id)}" aria-pressed="${p.status === s}">${LABEL[s]}</button>`).join('')}</div>
+      </div>`).join('') || '<p class="sub" style="margin:10px 0">Nobody on this RSVP yet.</p>'}
+      <div class="add"><input id="addName" placeholder="Add someone" aria-label="Add a person" maxlength="60"><button type="button" id="addGo">Add</button></div>
+      <div class="lbl">Bringing</div>
+      ${D.dishes.map((d) => `<button type="button" class="d" data-d="${esc(d.id)}"><div class="t">${esc(d.title)}</div><div class="m">${esc([catName(d.cat), d.desc, 'from ' + d.by].filter(Boolean).join(' · '))}</div></button>`).join('')}
+      <button type="button" class="plus" id="addDish">+ Add a dish</button>
+      <div class="lbl">Note</div>
+      <div class="note"><textarea id="note" placeholder="Allergies, arriving late…" aria-label="Note" maxlength="300">${esc(D.note)}</textarea></div>
+      <p class="err" id="hErr"></p>
+      ${view.isNew ? '' : '<div class="links"><span></span><button type="button" class="danger" id="rmH">Remove this whole RSVP</button></div>'}`;
+  },
+  dish() {
+    const D = view.draft, d = D.dishes.find((x) => x.id === view.did);
+    const by = d?.by || (D.people.some((p) => p.name === me) ? me : D.people[0]?.name || me);
+    const cat = d?.cat || view.cat;
+    return head(d ? 'Edit dish' : 'Add a dish', true, 'dish') + `
+      <label class="f" for="dc">Category<select id="dc"><option value="" ${cat ? '' : 'selected'} disabled>Choose…</option>${S.cats.map((c) => `<option value="${esc(c.id)}" ${cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="f" for="dt">Dish<input id="dt" value="${esc(d?.title || '')}" placeholder="e.g. Trifle" maxlength="100"></label>
+      <label class="f" for="dd">Description<textarea id="dd" placeholder="Optional: what’s in it, allergens, how much" maxlength="500">${esc(d?.desc || '')}</textarea></label>
+      <label class="f" for="db">From<select id="db">${D.people.map((p) => `<option ${p.name === by ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__all">The whole household</option></select></label>
+      <p class="err" id="derr"></p>
+      <button type="button" class="btn" id="dsave">${d ? 'Done' : 'Add to RSVP'}</button>
+      ${d ? '<div class="links"><span></span><button type="button" class="danger" id="drm">Remove this dish</button></div>' : ''}
+      <p class="sub" style="margin-top:14px">This goes into your RSVP. Tap ✓ there to save.</p>`;
+  },
+  ev() {
+    const f = view.f, edit = view.mode === 'edit', e = f.vals || (edit ? S.event : { title: '', date: '', time: '', place: '', host: me, details: '' });
+    const tm = view.mode === 'tpl';
+    const tp = !edit && !tm && f.tpl && tpls().find((t) => t.id === f.tpl);
+    const fl = !edit && !tm && !tp && f.fromList && lists().find((l) => l.id === f.fromList);
+    const need = !!(tp || fl);   // started from saved information: point at what's still missing
+    const miss = (v, word) => (need ? ` <span class="pickme"${v ? ' hidden' : ''}>${word}</span>` : '');
+    const intro = tm ? `<label class="f" for="tName2">Saved event name<input id="tName2" value="${esc(f.tname)}" placeholder="e.g. Annual potluck" maxlength="120"></label><p class="sub">Every new event made from this starts with these details. The date is picked each time.</p>`
+      : edit ? '<p class="sub">Anyone can change these. Tap ✓ to save or ✕ to cancel.</p>'
+      : tp ? `<div class="from-tpl">${logo(tp.icon)}<div><div class="k">New event based on your saved event</div><div class="n">${esc(tp.name)}</div><p>Change anything you like. The saved event itself stays as it is.</p><button type="button" class="recent" id="tplSwitch">Choose something else</button></div></div>`
+      : fl ? `<div class="from-tpl">${logo('family')}<div><div class="k">New event for your saved guest list</div><div class="n">${esc(fl.name)}</div><p>${esc(listSize(fl))} invited.</p><button type="button" class="recent" id="tplSwitch">Choose something else</button></div></div>`
+      : '';
+    const stepN = f.path === 'direct' || f.path === 'tplv' ? 1 : f.path === 'saved' ? 3 : 2;
+    const stepTop = edit || tm ? '' : tp ? stepbar(stepN, 'Pick a date and check the details', 'Guests come from the saved event’s guest list. You can replace it below.')
+      : fl ? stepbar(stepN, 'Add the event details', `Guests are already added from “${esc(fl.name)}”.`)
+      : stepbar(stepN, 'Fill in the event details', P ? 'Guests: pick a guest list below, or skip it and people add themselves when they RSVP.' : 'Guests add themselves when they RSVP from the link you send.');
+    return ehead(tm ? 'Edit saved event' : edit ? 'Edit event' : 'New event', f.icon, tm ? 'Save saved event' : edit ? 'Save event changes' : tp ? `Create event from ${tp.name}` : 'Create event') + stepTop + intro + `
+      ${P ? `<div class="lbl" style="margin-top:4px">${tm ? 'Guest lists to invite' : edit ? 'Invite more from a guest list' : 'Who’s invited?'}</div>
+      ${tp ? '' : `<p class="sub" style="margin:0 0 8px">${tm ? 'Everyone on these lists is added to each new event as “no reply yet”.' : edit ? 'Adds anyone on the list who isn’t on this event yet.' : 'Optional. Pick saved lists and those families can just tap their names to reply.'}</p>`}
+      ${tp ? (() => {
+        const own = tp.lists.filter((id) => lists().some((l) => l.id === id)), names = own.map((id) => lists().find((l) => l.id === id).name);
+        if (!own.length) return '';
+        return f.listsReplaced
+          ? `<div class="note-box">Pick the guest list to use instead.<br><button type="button" class="recent" id="restoreLists" style="margin:4px 0 0;padding:4px 0">Use the saved event’s list again</button></div>`
+          : `<div class="note-box">Guest list from the saved event: <b>${esc(names.join(', '))}</b><br><button type="button" class="recent" id="replLists" style="margin:4px 0 0;padding:4px 0">Replace with a different list</button></div>`;
+      })() : ''}
+      <div class="chips" id="flists"><button type="button" class="chip newchip" id="newListF">+ New guest list</button>${listChips(f, true)}</div>
+      <p class="sub" id="invSum" style="margin:8px 0 0">${inviteSummary(f, edit)}</p>
+      <div class="linksrow"><button type="button" class="recent" id="manageLists" style="margin-top:6px">Manage guest lists</button>${edit ? '<button type="button" class="recent" id="saveAsList" style="margin-top:6px">Save these guests as a list</button>' : ''}</div>` : ''}
+      <div class="lbl">Type of get-together</div>
+      <div class="typerow">${EVENT_TYPES.map(([k, l]) => `<button type="button" data-ficon="${k}" aria-pressed="${f.icon === k}">${logo(k)}<span>${esc(l)}</span></button>`).join('')}</div>
+      <label class="f${need && !e.title ? ' pick' : ''}" for="eTitle" id="eTitleL">Event name${miss(e.title, 'add one')}<input id="eTitle" value="${esc(e.title)}" placeholder="e.g. ${esc(typeLabel(f.icon))} at Nana’s" maxlength="120"></label>
+      ${tm ? `<label class="f" for="eTime">Time<input id="eTime" type="time" value="${esc(e.time)}"></label>` : `<div class="two2"><label class="f${need && !e.date ? ' pick' : ''}" for="eDate" id="eDateL">Date${miss(e.date, 'pick one')}<input id="eDate" type="date" value="${esc(e.date)}"></label><label class="f" for="eTime">Time<input id="eTime" type="time" value="${esc(e.time)}"></label></div>`}
+      <label class="f" for="ePlace">Where<input id="ePlace" value="${esc(e.place)}" placeholder="Address or place" maxlength="200"></label>
+      <label class="f" for="eHost">Hosted by<input id="eHost" value="${esc(e.host)}" placeholder="Your name" autocomplete="name" maxlength="60"></label>
+      <label class="f" for="eDet">Details <span style="font-weight:400">(optional)</span><textarea id="eDet" placeholder="Parking, kids welcome, anything else to bring…" maxlength="2000">${esc(e.details)}</textarea></label>
+      <div class="lbl">What should people bring?</div>
+      <p class="sub" style="margin:0 0 4px">Roughly how many of each you’d like. “Any” means no target.</p>
+      <div id="catRows">${catRowsHTML()}</div>
+      <button type="button" class="plus" id="addCat">+ Add a category</button>
+      <p class="err" id="eErr"></p>
+      ${tp ? `<div class="tpl-sum"><div id="tplSum"></div>
+        <div class="tpl-save" id="tplSave" hidden>
+          <div class="k">What about your saved event?</div>
+          ${[['keep', `Keep \u201c${esc(tp.name)}\u201d as it is`], ['update', `Update \u201c${esc(tp.name)}\u201d with my changes`], ['new', 'Save my changes as a new saved event']].map(([v, l]) => `<button type="button" class="opt" data-tplsave="${v}" aria-pressed="${(f.tplSave || 'keep') === v}"><span class="radio"></span>${l}</button>`).join('')}
+          <label class="f" for="tplNewName" id="tplNewWrap" ${f.tplSave === 'new' ? '' : 'hidden'} style="margin:6px 0 0">Name for the new saved event<input id="tplNewName" value="${esc(f.tplNewName ?? tp.name + ' (new)')}" maxlength="120"></label>
+        </div></div>` : ''}
+      ${edit || tm ? '' : `<button type="button" class="btn" id="eSave" style="margin-top:8px">${tp ? `Create event from “${esc(tp.name)}”` : 'Create event'}</button>`}`;
+  },
+  start() {
+    const card = (go, k, t, m) => `<button type="button" class="choice" data-start="${go}">${logo(k)}<span class="c"><span class="t">${t}</span><span class="m">${m}</span></span><span class="go" aria-hidden="true">›</span></button>`;
+    return head('Set up event', false, 'potluck') + stepbar(1, 'Choose how to start', 'A blank event, or one filled in from your saved events and guest lists.') + `
+      ${card('new', 'potluck', 'New event', 'Start with a blank event and fill in everything yourself')}
+      ${card('saved', 'family', 'From saved information', `Start from ${[tpls().length ? pl(tpls().length, 'saved event') : '', lists().length ? pl(lists().length, 'saved guest list') : ''].filter(Boolean).join(' or ')}. You add whatever is missing.`)}`;
+  },
+  startSaved() {
+    const card = (attr, id, k, t, m) => `<button type="button" class="choice" ${attr}="${esc(id)}">${logo(k)}<span class="c"><span class="t">${esc(t)}</span><span class="m">${esc(m)}</span></span><span class="go" aria-hidden="true">›</span></button>`;
+    return head('From saved information', true, 'family') + stepbar(2, 'Pick what to start from', 'Only what’s saved is filled in. You’ll add the rest in the next step.') + `
+      ${tpls().length ? `<div class="lbl big" style="margin-top:4px">Start from a saved event</div><p class="sub" style="margin:0 0 8px">Fills in everything except the date.</p>${tpls().map((t) => card('data-usetpl', t.id, t.icon, t.name, tplSummary(t))).join('')}` : ''}
+      ${lists().length ? `<div class="lbl big">Start from a saved guest list</div><p class="sub" style="margin:0 0 8px">Fills in who’s invited. You add the event details.</p>${lists().map((l) => card('data-uselist', l.id, 'family', l.name, listSize(l))).join('')}` : ''}`;
+  },
+  invite() {
+    return head('Invite the group', false, 'share') + (view.step ? stepbar(view.step, 'Send the invite to your WhatsApp group', 'Your event is set up. Guests reply from the link in this message.') : '') + (view.note ? `<div class="note-box">${esc(view.note)}</div>` : '') + `<p class="sub">Your event is ready. Send this to your family WhatsApp group so everyone can RSVP. Pick the group in WhatsApp and tap Send.</p>` + msgBlock(inviteText());
+  },
+  share() {
+    return head('Tell the group?', false, 'share') + `<p class="sub">Saved. Send a quick update so everyone in the WhatsApp group knows what changed. Edit the message if you like, then pick the group and tap Send.</p>` + msgBlock(updateText(view.lines));
+  },
+  icons() {
+    return head('Event icon', false, S.icon) + `<p class="sub">Pick the one that fits this get-together. Everyone sees it.</p>
+      <div class="icons">${EVENT_TYPES.map(([k, l]) => `<button type="button" data-icon="${k}" aria-pressed="${S.icon === k}">${logo(k)}<span>${esc(l)}</span></button>`).join('')}</div>`;
+  },
+  menu() {
+    return head('Full menu', false, 'menu') + '<div class="menu">' + S.cats.map((c) => {
+      const ds = S.dishes.filter((d) => d.cat === c.id), l = c.target - ds.length;
+      return `<h3><span>${esc(c.name)}</span><span>${!c.target ? '' : l > 0 ? l + ' needed' : 'covered'}</span></h3><ul>${ds.map((d) => `<li><span>${esc(d.title)}</span><span>${esc(d.by)}</span></li>`).join('') || '<li><span style="color:var(--faint)">Nothing yet</span><span></span></li>'}</ul>`;
+    }).join('') + '</div>';
+  },
+  hist() {
+    return head('Recent changes', false, 'hist') + '<ul class="hist">' + S.history.slice().reverse().map((e) => `<li><b>${esc(e.who)}</b> ${esc(e.text)}<small>${when(e.t)}</small></li>`).join('') + '</ul>';
+  },
+  tpls() {
+    return head('Saved events', !!view.back, 'potluck') + `<p class="sub">Events you can repeat. Starting from one fills in the type, name, time, place, details, food categories and guest lists. You just pick the date.</p>
+      ${tpls().map((t) => `<button type="button" class="d" data-tid="${esc(t.id)}"><div class="t">${esc(t.name)}</div><div class="m">${esc(tplSummary(t))}</div></button>`).join('') || '<p class="sub">No saved events yet.</p>'}
+      ${S ? '<button type="button" class="plus" id="tplFromEvent">+ Save this event for next time</button>' : '<p class="sub" style="margin-top:14px">To save one, open an event and come back here.</p>'}`;
+  },
+  tplv() {
+    const T = tpls().find((x) => x.id === view.tid);
+    if (!T) return head('Saved event', !!view.back, 'potluck') + '<p class="sub">This saved event was deleted.</p>';
+    return head(T.name, !!view.back, T.icon) + `<p class="sub">A saved event you can reuse. Starting from it fills in everything except the date.</p>
+      <button type="button" class="btn" id="tplUse">Set up a new event from this</button>
+      <button type="button" class="btn sec" id="tplEdit" style="margin-top:10px">Edit saved event</button>
+      <div class="lbl">What’s included</div>
+      ${tplDetails(T)}
+      <div class="links"><span></span><button type="button" class="danger" id="rmTpl">Delete this saved event</button></div>`;
+  },
+  tpl() {
+    const T = view.draft;
+    return ehead(view.isNew ? 'Save for next time' : 'Saved event', T.icon, 'Save') + `<p class="sub">${view.isNew ? 'Saves this event’s set-up so it’s quick to repeat.' : 'Tap ✓ to save or ✕ to cancel.'} The date isn’t saved; you choose it each time.</p>
+      <label class="f" for="tName">Name<input id="tName" value="${esc(T.name)}" placeholder="e.g. Annual potluck" maxlength="120"></label>
+      <div class="lbl">What’s included</div>
+      <ul class="hist">
+        <li><b>Type</b> ${esc(typeLabel(T.icon))}</li>
+        <li><b>Event name</b> ${esc(T.event.title)}</li>
+        <li><b>Time and place</b> ${esc([T.event.time ? fmtTime(T.event.time) : '', T.event.place].filter(Boolean).join(' · ') || 'Not set')}</li>
+        <li><b>Hosted by</b> ${esc(T.event.host || 'Not set')}</li>
+        <li><b>Food categories</b> ${esc(T.cats.map((c) => c.name + (c.target ? ` (${c.target})` : '')).join(', '))}</li>
+        <li><b>Guest lists</b> ${esc(T.lists.map((id) => lists().find((l) => l.id === id)?.name).filter(Boolean).join(', ') || 'None')}</li>
+      </ul>
+      <p class="err" id="tErr"></p>
+      ${view.isNew ? '' : '<div class="links"><span></span><button type="button" class="danger" id="rmTpl">Delete this saved event</button></div>'}`;
+  },
+  lists() {
+    return head('Guest lists', !!view.back, 'family') + `<p class="sub">Saved groups of people you usually invite. Pick one when you set up an event and everyone on it is added as “no reply yet”.</p>
+      <button type="button" class="plus" id="newList" style="border-top:1px solid var(--win-line)">+ New guest list</button>
+      ${lists().map((l) => `<button type="button" class="d" data-lid="${esc(l.id)}"><div class="t">${esc(l.name)}</div><div class="m">${esc(listSize(l))} · ${esc(l.households.map((h) => h[0]?.name).filter(Boolean).slice(0, 4).join(', '))}${l.households.length > 4 ? '…' : ''}</div></button>`).join('') || '<p class="sub" style="margin-top:12px">No saved lists yet.</p>'}
+      ${S && S.households.length ? '<button type="button" class="plus" id="listFromEvent">+ New list from this event’s guests</button>' : ''}`;
+  },
+  list() {
+    const L = view.draft;
+    return ehead(view.isNew ? 'New guest list' : 'Edit guest list', 'family', 'Save guest list') + `<p class="sub">Group people by household so each family can reply together. Tap ✓ to save or ✕ to cancel.</p>
+      <label class="f" for="lName">List name<input id="lName" value="${esc(L.name)}" placeholder="e.g. My family, Annual potluck" maxlength="120"></label>
+      ${L.households.map((hh, hi) => `<div class="hh"><div class="hhh"><span>Household ${hi + 1}</span><button type="button" class="danger" data-rmhh="${hi}">Remove</button></div>
+        ${hh.map((p, pi) => `<div class="lp"><button type="button" class="rmx" data-rmlp="${hi}:${pi}" aria-label="Remove ${esc(p.name || 'person')}">${RMX}</button><input data-lpname="${hi}:${pi}" value="${esc(p.name)}" placeholder="Name" aria-label="Name" maxlength="60"><button type="button" class="kid" data-lpkid="${hi}:${pi}" aria-pressed="${!!p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button></div>`).join('')}
+        <div class="add"><input id="lpAdd${hi}" data-lpaddin="${hi}" placeholder="Add a person" aria-label="Add a person" maxlength="60"><button type="button" data-lpadd="${hi}">Add</button></div></div>`).join('')}
+      <button type="button" class="plus" id="addHH">+ Add a household</button>
+      <p class="err" id="lErr"></p>
+      ${view.isNew ? '' : '<div class="links"><span></span><button type="button" class="danger" id="rmList">Delete this list</button></div>'}`;
+  },
+  planner() {
+    const sel = view.sel, inc = plannerIncludes(sel), who = view.who.trim();
+    const txt = view.code ? `${who ? `Hi ${who}! ` : ''}Here’s our GitTogether planner so you can set up your own get-togethers. This link is just for you and works once, on your phone. Open it, then bookmark the page:\n${BASE}?start=${view.code}${inc.length ? `\n\nIt comes with: ${inc.join(', ')}.` : ''}` : '';
+    const shared = P.shared || [];
+    const statusText = { invited: 'Link sent, not opened yet', active: 'Active', off: 'Turned off', cancelled: 'Link cancelled' };
+    const btn = { invited: ['cancel', 'Cancel link'], active: ['off', 'Turn off'], off: ['on', 'Turn on'] };
+    return head('Share the planner', false, 'share') + `<p class="sub">Gives one family member their own planner for setting up events. Only you can do this.</p>
+      <div class="note-box">The setup link works <b>once</b>. If it’s forwarded after they’ve opened it, it won’t work. Their planner can’t create setup links of its own.</div>
+      ${view.code ? `<div class="lbl">Message for ${esc(who || 'them')}</div>` + msgBlock(txt, 'Done') + `<button type="button" class="recent" id="pAnother">Create another setup link</button>` : `
+      <label class="f" for="pWho">Who is it for?<input id="pWho" value="${esc(view.who)}" placeholder="e.g. Aunt Mary" autocomplete="off" maxlength="60"></label>
+      <div class="lbl big">What to give them</div>
+      <p class="sub" style="margin:0 0 6px">Take a whole group with All, or tap to pick one or more.</p>
+      ${shareGroup('Guest lists', 'lists', lists().map((l) => [l.id, l.name]))}
+      ${shareGroup('Saved events', 'tpls', tpls().map((t) => [t.id, t.name]))}
+      ${shareGroup('Your events', 'events', (P.events || []).map((e) => [e.id, e.title + (e.date ? ' \u00b7 ' + fmtWhen({ date: e.date }) : '')]))}
+      <p class="sub" style="margin:10px 0 0">Guest lists and saved events are copied, so changes they make won\u2019t affect yours. A saved event brings its guest lists with it. Events you pick appear in their \u201cYour events\u201d, so they can open, edit and reuse them.</p>
+      <p class="err" id="pErr"></p>
+      <button type="button" class="btn" id="pCreate" style="margin-top:8px">Create setup link</button>`}
+      <div class="lbl" style="margin-top:28px">Planners you’ve shared</div>
+      <p class="sub" style="margin:0 0 4px">Turn one off if a phone is lost or someone shouldn’t set up events any more. Their events keep working.</p>
+      ${shared.filter((x) => x.status !== 'cancelled').map((x) => `<div class="prow${x.status === 'off' ? ' off' : ''}"><span class="t">${esc(x.name)}</span><span class="m">${statusText[x.status] || ''}${x.joined ? ` · since ${esc(new Date(x.joined + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }))}` : ''}</span>${btn[x.status] ? `<button type="button" class="tog2" data-sp="${esc(x.id)}" data-spa="${btn[x.status][0]}">${btn[x.status][1]}</button>` : ''}</div>`).join('') || '<p class="sub">None yet.</p>'}`;
+  },
+};
+
+// ---------- event set-up and editing ----------
+function catRowsHTML() {
+  return view.f.cats.map((c, i) => `<div class="cr">
+    <button type="button" class="rmx" data-rmcat="${i}" aria-label="Remove ${esc(c.name || 'category')}">${RMX}</button>
+    <input data-catname="${i}" value="${esc(c.name)}" placeholder="Category name" aria-label="Category name" maxlength="60">
+    <div class="step" role="group" aria-label="How many wanted"><button type="button" data-step="${i}" data-delta="-1" aria-label="Fewer">−</button><span>${c.target || 'Any'}</span><button type="button" data-step="${i}" data-delta="1" aria-label="More">+</button></div>
+  </div>`).join('');
+}
+function openSetup() { if (tpls().length || lists().length) return open({ type: 'start' }); openBlank('direct'); }
+function openBlank(path = 'new') { open({ type: 'ev', mode: 'setup', form: true, f: { path, lists: [], icon: 'potluck', cats: DEFAULT_CATS.map((c) => ({ ...c, id: null })) } }); }
+function tplChanges() {
+  const f = view?.f, t = f?.tpl && tpls().find((x) => x.id === f.tpl);
+  if (!t || !$('eTitle')) return null;
+  const v = { title: $('eTitle').value.trim(), time: $('eTime').value, place: $('ePlace').value.trim(), host: $('eHost').value.trim(), details: $('eDet').value.trim() }, L = [];
+  if (v.title !== t.event.title) L.push('name');
+  if (f.icon !== t.icon) L.push('type');
+  if (v.time !== (t.event.time || '')) L.push('time');
+  if (v.place !== (t.event.place || '')) L.push('place');
+  if (v.host !== (t.event.host || me || '')) L.push('host');
+  if (v.details !== (t.event.details || '')) L.push('details');
+  const known = t.lists.filter((id) => lists().some((l) => l.id === id));
+  if (JSON.stringify([...f.lists].sort()) !== JSON.stringify([...known].sort())) L.push('guest lists');
+  if (JSON.stringify(f.cats.map((c) => [c.name.trim(), c.target || 0])) !== JSON.stringify(t.cats.map((c) => [c.name, c.target || 0]))) L.push('food categories');
+  return { t, date: $('eDate').value, L };
+}
+function tplSumHTML() {
+  const c = tplChanges(); if (!c) return '';
+  const sv = $('tplSave'); if (sv) sv.hidden = !c.L.length;
+  return `<div class="k">You’re creating a new event from “${esc(c.t.name)}”</div>
+    <div><b>Date:</b> ${c.date ? esc(fmtWhen({ date: c.date })) : '<span class="warn">not picked yet</span>'}</div>
+    <div><b>Changed from the saved event:</b> ${c.L.length ? esc(c.L.join(', ')) : 'nothing'}</div>`;
+}
+function updTpl() {
+  const box = $('tplSum'); if (box) box.innerHTML = tplSumHTML();
+  for (const [lid, iid] of [['eTitleL', 'eTitle'], ['eDateL', 'eDate']]) {
+    const lab = $(lid), pm = lab?.querySelector('.pickme');
+    if (pm) { const has = !!$(iid).value.trim(); lab.classList.toggle('pick', !has); pm.hidden = has; }
+  }
+}
+function openEdit() { open({ type: 'ev', mode: 'edit', form: true, f: { lists: [], icon: S.icon, cats: S.cats.map((c) => ({ ...c })) } }); }
+function inviteText() {
+  const E = S.event;
+  return `You’re invited: ${E.title}\n${[fmtWhen(E), E.place].filter(Boolean).join('\n')}${E.host ? `\nHosted by ${E.host}` : ''}${E.details ? `\n\n${E.details}` : ''}\n\nTap the link to RSVP for your household and say what you’re bringing:\n${eventLink(S.id)}`;
+}
+function listChips(f, inForm) { return lists().map((l) => `<button type="button" class="chip" data-flist="${esc(l.id)}" aria-pressed="${f.lists.includes(l.id)}">${esc(l.name)} <small>${l.households.length}</small></button>`).join('') || (inForm ? '' : '<span class="sub">No saved lists yet.</span>'); }
+function fromLists(ids, existing) {
+  // New households to add, plus .joins: people who belong with a household already on the event.
+  const key = (n) => n.trim().toLowerCase(), where = new Map(), out = [], joins = [];
+  existing.forEach((h) => h.people.forEach((p) => where.set(key(p.name), { h, isNew: false })));
+  ids.forEach((id) => {
+    const l = lists().find((x) => x.id === id); if (!l) return;
+    l.households.forEach((hh) => {
+      const named = hh.filter((p) => p.name.trim()), missing = named.filter((p) => !where.has(key(p.name)));
+      if (!missing.length) return;
+      const anchor = named.map((p) => where.get(key(p.name))).find(Boolean);
+      const ppl = missing.map((p) => ({ id: uid(), name: p.name.trim(), status: 'pending', kid: !!p.kid }));
+      if (anchor) { if (anchor.isNew) anchor.h.people.push(...ppl); else joins.push({ hid: anchor.h.id, to: anchor.h.people[0].name, people: ppl }); ppl.forEach((p) => where.set(key(p.name), anchor)); }
+      else { const h = { id: uid(), note: '', people: ppl }; out.push(h); ppl.forEach((p) => where.set(key(p.name), { h, isNew: true })); }
+    });
+  });
+  out.joins = joins; return out;
+}
+function inviteSummary(f, edit) {
+  if (!f.lists.length) return edit ? '' : 'No list picked. People can still add themselves when they RSVP.';
+  const add = fromLists(f.lists, edit ? S.households : []);
+  const extra = add.flatMap((h) => h.people).length + add.joins.reduce((n, j) => n + j.people.length, 0);
+  if (edit) return extra ? `Will add ${pl(extra, 'person', 'people')} who ${extra === 1 ? 'isn’t' : 'aren’t'} on this event yet.` : 'Everyone on that list is already on this event.';
+  return `${pl(add.length, 'household')}, ${pl(add.flatMap((h) => h.people).length, 'person', 'people')} will be listed as “no reply yet”.`;
+}
+function captureEv() { if ($('tName2')) view.f.tname = $('tName2').value; view.f.vals = { title: $('eTitle').value, date: $('eDate')?.value || '', time: $('eTime').value, place: $('ePlace').value, host: $('eHost').value, details: $('eDet').value }; }
+function evDirty() {
+  const f = view.f;
+  if (view.mode === 'tpl') { const o = tpls().find((x) => x.id === f.tplEditId); return !o || JSON.stringify(tplFromForm()) !== JSON.stringify({ ...o, id: f.tplEditId }); }
+  if (f.lists.length && !f.tpl && !(f.fromList && f.lists.length === 1 && f.lists[0] === f.fromList)) return true;
+  if (view.mode === 'setup' && f.tpl) { const c = tplChanges(); return !!(c && (c.date || c.L.length)); }
+  if (view.mode === 'setup') return ['eTitle', 'eDate', 'eTime', 'ePlace', 'eDet'].some((id) => $(id)?.value.trim());
+  const O = S.event, cur = { title: $('eTitle').value.trim(), date: $('eDate').value, time: $('eTime').value, place: $('ePlace').value.trim(), host: $('eHost').value.trim(), details: $('eDet').value.trim() };
+  return Object.keys(cur).some((k) => cur[k] !== (O[k] || '')) || f.icon !== S.icon || JSON.stringify(f.cats.map((c) => [c.id, c.name.trim(), c.target || 0])) !== JSON.stringify(S.cats.map((c) => [c.id, c.name, c.target || 0]));
+}
+async function saveEvent() {
+  if (busy) return;
+  const f = view.f, edit = view.mode === 'edit', err = (m) => { $('eErr').textContent = m; };
+  const E = { title: $('eTitle').value.trim(), date: $('eDate').value, time: $('eTime').value, place: $('ePlace').value.trim(), host: $('eHost').value.trim(), details: $('eDet').value.trim() };
+  if (!E.title) return err('Give the event a name.');
+  const cats = f.cats.map((c) => ({ ...c, name: c.name.trim() })).filter((c) => c.name);
+  if (!cats.length) return err('Add at least one category for food.');
+  const lower = cats.map((c) => c.name.toLowerCase()); if (new Set(lower).size !== lower.length) return err('Two categories have the same name.');
+  busy = true;
+  try {
+    if (!edit) {
+      const tc = f.tpl ? tplChanges() : null;
+      const households = fromLists(f.lists, []);
+      if (E.host) {
+        const hp = households.flatMap((h) => h.people).find((p) => p.name.toLowerCase() === E.host.toLowerCase());
+        if (hp) hp.status = 'going'; else households.unshift({ id: uid(), note: '', people: [{ id: uid(), name: E.host, status: 'going', kid: false }] });
+        me = E.host; store.set('potluck-me', me);
+      }
+      const doc = await api('POST', '/api/events', { event: E, icon: f.icon, cats: cats.map(({ name, target }) => ({ name, target })), households, lists: f.lists, who: me });
+      S = doc; EID = doc.id; remember(doc); loadErr = '';
+      go(eventLink(doc.id));
+      P = await api('GET', '/api/me').catch(() => P);
+      let note = '';
+      if (tc && tc.L.length && (f.tplSave === 'update' || f.tplSave === 'new')) {
+        const upd = f.tplSave === 'update';
+        const name = upd ? tc.t.name : ((f.tplNewName ?? tc.t.name + ' (new)').trim() || E.title);
+        const tpl = { id: upd ? tc.t.id : 't' + uid(), name, icon: f.icon, event: { title: E.title, time: E.time, place: E.place, host: E.host, details: E.details }, cats: cats.map(({ name: n, target }) => ({ name: n, target })), lists: [...f.lists] };
+        const next = clone(tpls()), i = next.findIndex((x) => x.id === tpl.id);
+        if (i >= 0) next[i] = tpl; else next.push(tpl);
+        try { await saveTpls(next); note = upd ? `Saved event \u201c${name}\u201d updated with your changes.` : `Your changes are saved as \u201c${name}\u201d.`; }
+        catch (e2) { note = `The event was created, but the saved event couldn\u2019t be saved: ${e2.message}`; }
+      }
+      const step = f.path === 'direct' || f.path === 'tplv' ? 2 : f.path === 'saved' ? 4 : 3;
+      close(); render(); open({ type: 'invite', note, step });
+      return;
+    }
+    const O = S.event, parts = [];
+    if (E.title !== O.title) parts.push(`renamed it “${E.title}”`);
+    if (E.date !== O.date || E.time !== O.time) parts.push(`moved it to ${fmtWhen(E) || 'no set time'}`);
+    if (E.place !== O.place) parts.push(E.place ? `changed the place to ${E.place}` : 'removed the place');
+    if (E.host !== O.host) parts.push(`set the host to ${E.host || 'nobody'}`);
+    if (E.details !== O.details) parts.push('updated the details');
+    if (f.icon !== S.icon) parts.push(`changed the icon to ${typeLabel(f.icon)}`);
+    const added = cats.filter((c) => !c.id), removed = S.cats.filter((c) => !cats.some((n) => n.id === c.id));
+    if (added.length) parts.push(`added ${added.map((c) => c.name).join(', ')}`);
+    if (removed.length) parts.push(`removed ${removed.map((c) => c.name).join(', ')}`);
+    const tweaked = cats.filter((c) => { const o = c.id && S.cats.find((x) => x.id === c.id); return o && (o.name !== c.name || o.target !== c.target); });
+    if (tweaked.length) parts.push(`updated ${tweaked.map((c) => c.name).join(', ')}`);
+    const addH = fromLists(f.lists, S.households);
+    if (addH.length) parts.push(`invited ${addH.map((h) => h.people.length > 1 ? `${h.people[0].name}’s family` : h.people[0].name).join(', ')}`);
+    addH.joins.forEach((j) => parts.push(`invited ${j.people.map((p) => p.name).join(' and ')} with ${j.to}`));
+    if (!parts.length) { close(); return snack('No changes'); }
+    const ops = [{ op: 'event.set', fields: E, icon: f.icon, cats: cats.map((c) => (c.id ? c : { name: c.name, target: c.target })), lists: f.lists },
+      ...addH.map((h) => ({ op: 'household.add', household: h })),
+      ...addH.joins.flatMap((j) => j.people.map((p) => ({ op: 'person.add', hid: j.hid, person: p })))];
+    await send(ops, `updated the event: ${parts.join('; ')}`);
+    close(); openShare(parts);
+  } catch (e) { err(e.message); } finally { busy = false; }
+}
+
+// ---------- RSVPs ----------
+function openRsvp(hid, dishCat) {
+  const h = hid && S.households.find((x) => x.id === hid);
+  const D = h ? { people: clone(h.people), note: h.note, dishes: clone(S.dishes.filter((x) => x.hid === h.id)) } : { people: [{ id: uid(), name: me, status: 'going', kid: false }], note: '', dishes: [] };
+  open({ type: 'h', hid: h ? h.id : null, isNew: !h, draft: D, orig: h ? clone(D) : { people: [], note: '', dishes: [] } });
+  if (dishCat) open({ ...rctx(), type: 'dish', cat: dishCat, form: true });
+}
+function needMe(then) { if (me) return then(); open({ type: 'who', after: then }); }
+function myRsvp(dishCat) { needMe(() => { const h = mine(); openRsvp(h ? h.id : null, dishCat); }); }
+function rsvpLines(O, D, isNew) {
+  const L = [];
+  if (isNew) L.push(`RSVP’d for ${D.people.map((p) => p.name + (p.status === 'going' ? '' : ` (${p.status === 'maybe' ? 'maybe' : 'not coming'})`)).join(', ')}`);
+  else {
+    D.people.forEach((p) => {
+      const o = O.people.find((x) => x.id === p.id);
+      if (!o) return L.push(`added ${p.name}${p.kid ? ' (child)' : ''}, who ${PHRASE[p.status]}`);
+      if (p.name !== o.name) L.push(`renamed ${o.name} to ${p.name}`);
+      if (p.status !== o.status) L.push(`${p.name} ${PHRASE[p.status]}`);
+      if (p.kid !== o.kid) L.push(`${p.name} marked as ${p.kid ? 'a child' : 'an adult'}`);
+    });
+    O.people.filter((o) => !D.people.some((p) => p.id === o.id)).forEach((o) => L.push(`removed ${o.name}`));
+  }
+  if (D.note !== O.note && D.note) L.push(isNew ? `note: “${D.note}”` : 'updated the note');
+  D.dishes.forEach((d) => {
+    const o = O.dishes.find((x) => x.id === d.id);
+    if (!o) return L.push(`${d.by} is bringing ${d.title} (${catName(d.cat)})`);
+    if (JSON.stringify(o) !== JSON.stringify(d)) L.push(`updated ${d.title}`);
+  });
+  O.dishes.filter((o) => !D.dishes.some((d) => d.id === o.id)).forEach((o) => L.push(`no longer bringing ${o.title}`));
+  return L;
+}
+function rsvpOps(O, D, isNew, hid) {
+  // Only what changed, so other people's edits made meanwhile are kept.
+  const ops = [];
+  if (isNew) ops.push({ op: 'household.add', household: { id: hid, note: D.note, people: D.people } });
+  else {
+    D.people.forEach((p) => {
+      const o = O.people.find((x) => x.id === p.id);
+      if (!o) return ops.push({ op: 'person.add', hid, person: p });
+      const fields = {};
+      if (p.name !== o.name) fields.name = p.name;
+      if (p.status !== o.status) fields.status = p.status;
+      if (p.kid !== o.kid) fields.kid = p.kid;
+      if (Object.keys(fields).length) ops.push({ op: 'person.set', hid, pid: p.id, fields });
+    });
+    O.people.filter((o) => !D.people.some((p) => p.id === o.id)).forEach((o) => ops.push({ op: 'person.remove', hid, pid: o.id }));
+    if (D.note !== O.note) ops.push({ op: 'household.note', hid, note: D.note });
+  }
+  D.dishes.forEach((d) => {
+    const o = O.dishes.find((x) => x.id === d.id);
+    if (!o) return ops.push({ op: 'dish.add', dish: { ...d, hid } });
+    if (JSON.stringify(o) !== JSON.stringify(d)) ops.push({ op: 'dish.set', id: d.id, fields: { cat: d.cat, title: d.title, desc: d.desc, by: d.by } });
+  });
+  O.dishes.filter((o) => !D.dishes.some((d) => d.id === o.id)).forEach((o) => ops.push({ op: 'dish.remove', id: o.id }));
+  return ops;
+}
+async function send(ops, text) {
+  const doc = await api('POST', `/api/events/${S.id}/ops`, { ops, text, who: me || 'Someone' });
+  S = doc; remember(S); render();
+  return doc;
+}
+async function commitRsvp() {
+  if (busy) return;
+  const v = view, D = v.draft, O = v.orig, err = (m) => { $('hErr').textContent = m; };
+  if (!D.people.length) return err(v.isNew ? 'Add at least one person.' : 'Add someone, or use “Remove this whole RSVP” below.');
+  if (D.people.some((p) => !p.name.trim())) return err('Every person needs a name.');
+  const lines = rsvpLines(O, D, v.isNew);
+  if (!lines.length) { close(); return snack('No changes'); }
+  const hid = v.hid || uid();
+  busy = true;
+  try {
+    const myName = O.people.find((p) => p.name === me);
+    await send(rsvpOps(O, D, v.isNew, hid), lines.join('; '));
+    const renamedMe = myName && D.people.find((p) => p.id === myName.id);
+    if (renamedMe && renamedMe.name !== me) { me = renamedMe.name; store.set('potluck-me', me); }
+    close(); flashId = hid; render(); openShare(lines);
+  } catch (e) { err(e.message); } finally { busy = false; }
+}
+function updateText(lines) {
+  const T = tally(), go = `${pl(T.families, 'family', 'families')}, ${T.going} going (${pl(T.adults, 'adult')}, ${pl(T.kids, 'kid')})`, nd = needed();
+  const head = lines?.length ? `${me || 'Someone'} updated ${S.event.title}:\n${lines.map((t) => '• ' + t[0].toUpperCase() + t.slice(1)).join('\n')}` : `${S.event.title}, where things stand:`;
+  const W = T.waiting.map((h) => (h.people.length > 1 ? `${h.people[0].name}’s family` : h.people[0].name));
+  const need = nd.map((c) => `${c.left} ${c.left === 1 && !c.name.includes('&') ? c.name.toLowerCase().replace(/s$/, '') : c.name.toLowerCase()}`).join(', ');
+  return `${head}\n\nNow ${go} · ${pl(S.dishes.length, 'dish', 'dishes')}\nStill needed: ${need || 'nothing, all covered'}${W.length ? `\nNo reply yet: ${W.join(', ')}` : ''}\n\nSee event details here:\n${eventLink(S.id)}`;
+}
+function openShare(lines) { open({ type: 'share', lines }); }
+
+// ---------- guest lists and saved events (stored with your planner) ----------
+const listSize = (l) => `${pl(l.households.length, 'household')} · ${pl(l.households.flat().length, 'person', 'people')}`;
+function openList(l, back) { const d = l ? clone(l) : { id: 'l' + uid(), name: '', households: [[]] }; open({ type: 'list', isNew: !l || !lists().some((x) => x.id === l.id), draft: d, orig: clone(d), back }); }
+function listFromEvent(back) { openList({ id: 'l' + uid(), name: `${S.event.title} guests`, households: S.households.map((h) => h.people.map((p) => ({ name: p.name, ...(p.kid ? { kid: true } : {}) }))) }, back); }
+async function saveLists(next) { P = await api('PUT', '/api/me/lists', { lists: next }); }
+async function saveTpls(next) { P = await api('PUT', '/api/me/tpls', { tpls: next }); }
+async function saveList() {
+  if (busy) return;
+  const L = view.draft, err = (m) => { $('lErr').textContent = m; };
+  const name = L.name.trim(); if (!name) return err('Give the list a name.');
+  const hhs = L.households.map((h) => h.map((p) => ({ name: p.name.trim(), ...(p.kid ? { kid: true } : {}) })).filter((p) => p.name)).filter((h) => h.length);
+  if (!hhs.length) return err('Add at least one person.');
+  const clean = { id: L.id, name, households: hhs }, next = clone(lists()), i = next.findIndex((x) => x.id === L.id);
+  if (i >= 0) next[i] = clean; else next.push(clean);
+  busy = true;
+  try { await saveLists(next); if (i < 0 && view.back?.type === 'ev' && !view.back.f.lists.includes(clean.id)) view.back.f.lists.push(clean.id); backOrClose(); snack(`Saved “${name}”`); } catch (e) { err(e.message); } finally { busy = false; }
+}
+function tplDetails(T) {
+  return `<ul class="hist">
+    <li><b>Type</b> ${esc(typeLabel(T.icon))}</li>
+    <li><b>Event name</b> ${esc(T.event.title)}</li>
+    <li><b>Time and place</b> ${esc([T.event.time ? fmtTime(T.event.time) : '', T.event.place].filter(Boolean).join(' · ') || 'Not set')}</li>
+    <li><b>Hosted by</b> ${esc(T.event.host || 'Not set')}</li>
+    ${T.event.details ? `<li><b>Details</b> ${esc(T.event.details)}</li>` : ''}
+    <li><b>Food categories</b> ${esc(T.cats.map((c) => c.name + (c.target ? ` (${c.target})` : '')).join(', '))}</li>
+    <li><b>Guest lists</b> ${esc(T.lists.map((id) => lists().find((l) => l.id === id)?.name).filter(Boolean).join(', ') || 'None')}</li>
+  </ul>`;
+}
+function openTplEdit(T, back) {
+  open({ type: 'ev', mode: 'tpl', form: true, back, f: { tplEditId: T.id, tname: T.name, icon: T.icon, cats: T.cats.map((c) => ({ ...c, id: null })), lists: T.lists.filter((id) => lists().some((l) => l.id === id)), vals: { title: T.event.title, date: '', time: T.event.time || '', place: T.event.place || '', host: T.event.host || '', details: T.event.details || '' } } });
+}
+function tplFromForm() {
+  const f = view.f;
+  return { id: f.tplEditId, name: ($('tName2')?.value ?? f.tname).trim(), icon: f.icon,
+    event: { title: $('eTitle').value.trim(), time: $('eTime').value, place: $('ePlace').value.trim(), host: $('eHost').value.trim(), details: $('eDet').value.trim() },
+    cats: f.cats.map((c) => ({ name: c.name.trim(), target: c.target || 0 })).filter((c) => c.name), lists: [...f.lists] };
+}
+async function saveTplForm() {
+  if (busy) return;
+  const T = tplFromForm(), err = (m) => { $('eErr').textContent = m; };
+  if (!T.name) return err('Give the saved event a name.');
+  if (!T.event.title) return err('Give the event a name.');
+  if (!T.cats.length) return err('Add at least one category for food.');
+  const next = clone(tpls()), i = next.findIndex((x) => x.id === T.id);
+  if (i >= 0) next[i] = T; else next.push(T);
+  busy = true;
+  try { await saveTpls(next); backOrClose(); snack(`Saved “${T.name}”`); } catch (e) { err(e.message); } finally { busy = false; }
+}
+function tplSummary(t) { return [typeLabel(t.icon), t.event.time ? fmtTime(t.event.time) : '', t.event.place, t.lists.length ? pl(t.lists.length, 'guest list') : ''].filter(Boolean).join(' · '); }
+function tplFromEvent(back) {
+  const E = S.event;
+  const d = { id: 't' + uid(), name: E.title, icon: S.icon, event: { title: E.title, time: E.time, place: E.place, host: E.host, details: E.details }, cats: S.cats.map(({ name, target }) => ({ name, target })), lists: (S.lists || []).filter((id) => lists().some((l) => l.id === id)) };
+  open({ type: 'tpl', isNew: true, draft: d, orig: clone(d), back });
+}
+async function saveTpl() {
+  if (busy) return;
+  const T = view.draft, name = T.name.trim();
+  if (!name) return void ($('tErr').textContent = 'Give it a name.');
+  T.name = name;
+  const next = clone(tpls()), i = next.findIndex((x) => x.id === T.id);
+  if (i >= 0) next[i] = clone(T); else next.push(clone(T));
+  busy = true;
+  try { await saveTpls(next); backOrClose(); snack(`Saved “${name}”`); } catch (e) { $('tErr').textContent = e.message; } finally { busy = false; }
+}
+function applyTpl(t) {
+  const f = view.f;
+  f.tpl = t.id; f.icon = t.icon; f.cats = t.cats.map((c) => ({ ...c, id: null })); f.lists = t.lists.filter((id) => lists().some((l) => l.id === id));
+  f.vals = { title: t.event.title, date: '', time: t.event.time || '', place: t.event.place || '', host: t.event.host || me, details: t.event.details || '' };
+  open(view);
+}
+function shareGroup(title, key, items) {
+  const sel = view.sel[key], all = items.length && items.every(([id]) => sel.includes(id));
+  return `<div class="sgrp"><div class="sgh"><span>${esc(title)}</span>${items.length ? `<span class="sga"><button type="button" class="tog2" data-shall="${key}" aria-pressed="${all}">All</button><button type="button" class="tog2" data-shnone="${key}" aria-pressed="${!sel.length}">None</button></span>` : ''}</div>
+    <div class="chips">${items.map(([id, label]) => `<button type="button" class="chip" data-shpick="${key}" data-shid="${esc(id)}" aria-pressed="${sel.includes(id)}">${esc(label)}</button>`).join('') || '<span class="sub">None yet</span>'}</div></div>`;
+}
+function plannerIncludes(sel) {
+  const tl = sel.tpls.map((id) => tpls().find((t) => t.id === id)).filter(Boolean);
+  const lids = [...new Set([...sel.lists, ...tl.flatMap((t) => t.lists)])];
+  const ev = sel.events.map((id) => (P.events || []).find((e) => e.id === id)).filter(Boolean);
+  return [...lids.map((id) => lists().find((l) => l.id === id)).filter(Boolean).map((l) => `${l.name} (guest list)`), ...tl.map((t) => `${t.name} (saved event)`), ...ev.map((e) => `${e.title} (event)`)];
+}
+function openPlanner() { if (isOwner()) open({ type: 'planner', who: '', code: '', sel: { lists: lists().map((l) => l.id), tpls: tpls().map((t) => t.id), events: [] } }); }
+
+// ---------- confirmations ----------
+function confirmBox(title, msg, okLabel, onOk) {
+  const w = document.createElement('div'); w.className = 'cwrap';
+  w.innerHTML = `<div class="cbox" role="alertdialog" aria-modal="true" aria-labelledby="cbT"><h3 id="cbT">${esc(title)}</h3><p>${esc(msg)}</p><div class="two"><button type="button" class="btn sec" data-cno>Keep editing</button><button type="button" class="btn red" data-cok>${esc(okLabel)}</button></div></div>`;
+  document.body.appendChild(w);
+  w.querySelector('[data-cno]').onclick = () => w.remove();
+  w.querySelector('[data-cok]').onclick = () => { w.remove(); onOk(); };
+  w.querySelector('[data-cno]').focus();
+}
+function cancelEdit() {
+  const v = view; if (!v) return;
+  const dirty = v.type === 'ev' ? evDirty() : (v.type === 'list' || v.type === 'tpl') ? (v.type === 'tpl' && v.isNew) || JSON.stringify(v.draft) !== JSON.stringify(v.orig) : (v.isNew || JSON.stringify(v.draft) !== JSON.stringify(v.orig));
+  if (!dirty) return backOrClose();
+  confirmBox(v.isNew && v.type === 'h' ? 'Discard this RSVP?' : 'Discard your changes?',
+    v.type === 'tpl' ? (v.isNew ? 'This saved event hasn’t been saved yet.' : 'Your changes to this saved event haven’t been saved and will be lost.')
+      : v.type === 'list' ? 'Your changes to this guest list haven’t been saved and will be lost.'
+        : v.type === 'ev' ? 'Your changes to the event haven’t been saved and will be lost.'
+          : v.isNew ? 'Your RSVP hasn’t been saved yet. If you close now, it will be lost.' : 'The changes you made to this RSVP haven’t been saved and will be lost.',
+    'Discard changes', backOrClose);
+}
+function pick(name) { me = name.trim(); store.set('potluck-me', me); const after = view?.after; close(); render(); snack(`Hi ${me}`); if (after) after(); }
+
+// ---------- taps ----------
+$('meBtn').onclick = () => open({ type: 'who' });
+$('recentBtn').onclick = () => open({ type: 'hist' });
+$('mainBtn').onclick = () => (S ? myRsvp() : P ? openSetup() : null);
+$('editEvBtn').onclick = openEdit;
+$('listsBtn').onclick = $('listsBtn2').onclick = () => open({ type: 'lists' });
+$('tplsBtn').onclick = $('tplsBtn2').onclick = () => open({ type: 'tpls' });
+$('plannerBtn').onclick = $('plannerBtn2').onclick = openPlanner;
+
+document.addEventListener('click', async (e) => {
+  if (e.target.id === 'scrim') { if (e.target.closest('.cwrap')) return; return isEditView() ? (view.type === 'dish' ? open({ ...rctx(), type: 'h' }) : cancelEdit()) : backOrClose(); }
+  if (e.target.closest('.cwrap')) return;
+  const t = e.target.closest('button,a'); if (!t) return;
+  const ds = t.dataset;
+  if (ds.close !== undefined) return backOrClose();
+  if (ds.cancel !== undefined) return cancelEdit();
+  if (ds.ok !== undefined) return view.type === 'ev' ? (view.mode === 'tpl' ? saveTplForm() : saveEvent()) : view.type === 'list' ? saveList() : view.type === 'tpl' ? saveTpl() : commitRsvp();
+  if (ds.back !== undefined) return view.back ? open(view.back) : open({ ...rctx(), type: 'h' });
+  if (t.id === 'menuBtn') return open({ type: 'menu' });
+  if (t.id === 'eventLogo') return S ? open({ type: 'icons' }) : null;
+  if (t.id === 'waGo') { setTimeout(() => { if (view && view.type !== 'planner') close(); }, 400); return; }
+  // Switch between events and the home screen without reloading the page.
+  if (t.classList.contains('home-ev') && !view) {
+    e.preventDefault(); EID = new URL(t.href).searchParams.get('e'); go(eventLink(EID));
+    await loadEvent(); render(); $('app').scrollTop = 0; if (S && !me) open({ type: 'who' }); return;
+  }
+  if (t.id === 'homeLink') {
+    e.preventDefault(); go(BASE); S = null; EID = null; loadErr = '';
+    if (PK) P = await api('GET', '/api/me').catch(() => P);
+    render(); $('app').scrollTop = 0; return;
+  }
+  if (t.id === 'copy') { navigator.clipboard?.writeText($('msg')?.value || '').then(() => snack('Copied'), () => snack('Copy isn’t allowed here. Select the text instead')); return; }
+
+  if (view?.type === 'redeem' && t.id === 'rGo') {
+    if (busy) return; busy = true;
+    try {
+      const name = $('rName').value.trim();
+      const r = await api('POST', '/api/redeem', { code: START, name });
+      PK = r.key; store.set('potluck-planner', PK); P = r.planner; plannerOff = false;
+      if (name) { me = name; store.set('potluck-me', me); }
+      go(BASE, true);
+      close(); render(); snack(`Your planner is ready${P.name ? ', ' + P.name : ''}`);
+    } catch (err) { $('rErr').textContent = err.message; } finally { busy = false; }
+    return;
+  }
+  if (view?.type === 'tpls') {
+    if (ds.tid) return open({ type: 'tplv', tid: ds.tid, back: view });
+    if (t.id === 'tplFromEvent') return tplFromEvent(view);
+  }
+  if (view?.type === 'tplv') {
+    const T = tpls().find((x) => x.id === view.tid);
+    if (T && t.id === 'tplUse') { openBlank('tplv'); return applyTpl(T); }
+    if (T && t.id === 'tplEdit') return openTplEdit(T, view);
+  }
+  if ((view?.type === 'tpl' || view?.type === 'tplv') && t.id === 'rmTpl') {
+    const T = view.draft || tpls().find((x) => x.id === view.tid);
+    return confirmBox(`Delete “${T.name}”?`, 'Events already set up from it aren’t affected.', 'Delete', async () => {
+      try { await saveTpls(tpls().filter((x) => x.id !== T.id)); backOrClose(); snack('Saved event deleted'); } catch (err) { snack(err.message); }
+    });
+  }
+  if (view?.type === 'planner') {
+    if (ds.sp) {
+      const act = ds.spa, x = (P.shared || []).find((y) => y.id === ds.sp);
+      const go = async () => { try { P = await api('POST', `/api/shared/${ds.sp}`, { action: act }); redraw(); } catch (err) { snack(err.message); } };
+      if (act === 'off') return confirmBox(`Turn off ${x.name}’s planner?`, 'They won’t be able to set up new events or use their guest lists and saved events. Events they already set up keep working.', 'Turn off', go);
+      if (act === 'cancel') return confirmBox('Cancel this setup link?', `The link you sent ${x.name} will stop working.`, 'Cancel link', go);
+      return go();
+    }
+    const groupIds = (k) => (k === 'lists' ? lists() : k === 'tpls' ? tpls() : P.events || []).map((x) => x.id);
+    if (ds.shpick) { const a = view.sel[ds.shpick], i = a.indexOf(ds.shid); i < 0 ? a.push(ds.shid) : a.splice(i, 1); return redraw(); }
+    if (ds.shall) { view.sel[ds.shall] = groupIds(ds.shall); return redraw(); }
+    if (ds.shnone) { view.sel[ds.shnone] = []; return redraw(); }
+    if (t.id === 'pCreate') {
+      if (busy) return; busy = true;
+      try { const r = await api('POST', '/api/invites', { name: view.who.trim(), lists: view.sel.lists, tpls: view.sel.tpls, events: view.sel.events }); P = r.planner; view.code = r.code; redraw(); }
+      catch (err) { $('pErr').textContent = err.message; } finally { busy = false; }
+      return;
+    }
+    if (t.id === 'pAnother') { view.code = ''; view.who = ''; return redraw(); }
+  }
+  if (view?.type === 'lists') {
+    if (ds.lid) return openList(lists().find((l) => l.id === ds.lid), view);
+    if (t.id === 'newList') return openList(null, view);
+    if (t.id === 'listFromEvent') return listFromEvent(view);
+  }
+  if (view?.type === 'list') {
+    const L = view.draft, ix = (k) => k.split(':').map(Number);
+    if (ds.rmhh !== undefined) { L.households.splice(+ds.rmhh, 1); return redraw(); }
+    if (ds.rmlp) { const [a, b] = ix(ds.rmlp); L.households[a].splice(b, 1); return redraw(); }
+    if (ds.lpkid) { const [a, b] = ix(ds.lpkid); L.households[a][b].kid = !L.households[a][b].kid; return redraw(); }
+    if (ds.lpadd !== undefined) { const inp = $('lpAdd' + ds.lpadd), v = inp.value.trim(); if (!v) return inp.focus(); L.households[+ds.lpadd].push({ name: v }); redraw(); return $('lpAdd' + ds.lpadd)?.focus(); }
+    if (t.id === 'addHH') { L.households.push([]); redraw(); return $('lpAdd' + (L.households.length - 1))?.focus(); }
+    if (t.id === 'rmList') {
+      return confirmBox(`Delete “${L.name || 'this list'}”?`, 'Events that already used it keep their guests.', 'Delete list', async () => {
+        try {
+          await saveLists(lists().filter((x) => x.id !== L.id));
+          const b = view.back; if (b?.back?.f) b.back.f.lists = b.back.f.lists.filter((x) => x !== L.id);
+          backOrClose(); snack('List deleted');
+        } catch (err) { snack(err.message); }
+      });
+    }
+  }
+  if (view?.type === 'start' && ds.start) return ds.start === 'new' ? openBlank('new') : open({ type: 'startSaved', back: { type: 'start' } });
+  if (view?.type === 'startSaved') {
+    if (ds.usetpl) { const tp = tpls().find((x) => x.id === ds.usetpl); openBlank('saved'); if (tp) applyTpl(tp); return; }
+    if (ds.uselist) { openBlank('saved'); view.f.fromList = ds.uselist; view.f.lists = [ds.uselist]; return open(view); }
+  }
+  if (view?.type === 'ev') {
+    const f = view.f;
+    setTimeout(updTpl);
+    if (t.id === 'tplSwitch') return open({ type: 'startSaved', back: { type: 'start' } });
+    if (t.id === 'replLists') { captureEv(); f.lists = []; f.listsReplaced = true; return open(view); }
+    if (t.id === 'restoreLists') { const tp = tpls().find((x) => x.id === f.tpl); captureEv(); f.lists = tp ? tp.lists.filter((id) => lists().some((l) => l.id === id)) : []; f.listsReplaced = false; return open(view); }
+    if (ds.tplsave) {
+      f.tplSave = ds.tplsave;
+      document.querySelectorAll('[data-tplsave]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tplsave === f.tplSave));
+      $('tplNewWrap').hidden = f.tplSave !== 'new';
+      if (f.tplSave === 'new') $('tplNewName').select();
+      return;
+    }
+    if (ds.ficon) { f.icon = ds.ficon; document.querySelectorAll('[data-ficon]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.ficon === f.icon)); document.querySelector('.sheet .sh .logo').outerHTML = logo(f.icon); $('eTitle').placeholder = `e.g. ${typeLabel(f.icon)} at Nana’s`; return; }
+    if (ds.rmcat !== undefined) {
+      const c = f.cats[+ds.rmcat], n = c.id ? S.dishes.filter((d) => d.cat === c.id).length : 0;
+      if (n) { $('eErr').textContent = `${c.name} already has ${n} dish${n > 1 ? 'es' : ''}. Move or remove ${n > 1 ? 'them' : 'it'} first.`; return; }
+      f.cats.splice(+ds.rmcat, 1); $('catRows').innerHTML = catRowsHTML(); $('eErr').textContent = ''; return;
+    }
+    if (ds.step !== undefined) { const c = f.cats[+ds.step]; c.target = Math.max(0, Math.min(20, (c.target || 0) + (+ds.delta))); $('catRows').innerHTML = catRowsHTML(); return; }
+    if (ds.flist) { const i = f.lists.indexOf(ds.flist); i < 0 ? f.lists.push(ds.flist) : f.lists.splice(i, 1); t.setAttribute('aria-pressed', f.lists.includes(ds.flist)); $('invSum').textContent = inviteSummary(f, view.mode === 'edit'); return; }
+    if (t.id === 'newListF') { captureEv(); return openList(null, view); }
+    if (t.id === 'manageLists') { captureEv(); return open({ type: 'lists', back: view }); }
+    if (t.id === 'saveAsList') { captureEv(); return listFromEvent(view); }
+    if (t.id === 'addCat') { f.cats.push({ id: null, name: '', target: 0 }); $('catRows').innerHTML = catRowsHTML(); document.querySelector('#catRows .cr:last-child input').focus(); return; }
+    if (t.id === 'eSave') return saveEvent();
+  }
+  if (ds.icon) {
+    const k = ds.icon; close();
+    if (k !== S.icon) {
+      const l = `changed the event icon to ${typeLabel(k)}`;
+      try { await send([{ op: 'event.set', icon: k }], l); openShare([l]); } catch (err) { snack(err.message); }
+    }
+    return;
+  }
+  if (ds.need) return myRsvp(ds.need);
+  if (ds.h && !view) return needMe(() => openRsvp(ds.h));
+  if (ds.pick !== undefined) return pick(ds.pick);
+  if (t.id === 'newGo') {
+    const v = $('newName').value.trim(); if (!v) return $('newName').focus();
+    const lv = v.toLowerCase(), hit = people().find((p) => p.name.toLowerCase() === lv || p.name.toLowerCase().startsWith(lv + ' '));
+    return hit ? open({ ...view, pending: v, hit }) : pick(v);
+  }
+  if (!view) return;
+  if (view.type === 'h') {
+    const D = view.draft, p = (id) => D.people.find((x) => x.id === id), err = $('hErr'); if (err) err.textContent = '';
+    if (ds.st) { p(ds.st).status = ds.s; return redraw(); }
+    if (ds.kid) { const q = p(ds.kid); q.kid = !q.kid; return redraw(); }
+    if (ds.rmp) { D.people = D.people.filter((x) => x.id !== ds.rmp); return redraw(); }
+    if (t.id === 'addGo') { const v = $('addName').value.trim(); if (!v) return $('addName').focus(); D.people.push({ id: uid(), name: v, status: 'going', kid: false }); return redraw(); }
+    if (ds.d) return open({ ...rctx(), type: 'dish', did: ds.d, form: true });
+    if (t.id === 'addDish') return open({ ...rctx(), type: 'dish', form: true });
+    if (t.id === 'rmH') {
+      const hid = view.hid, names = view.orig.people.map((x) => x.name).join(', ');
+      return confirmBox('Remove this whole RSVP?', `${names} will be taken off the list, along with what they’re bringing.`, 'Remove RSVP', async () => {
+        const l = `removed the RSVP for ${names}`;
+        try { await send([{ op: 'household.remove', hid }], l); close(); openShare([l]); } catch (err) { $('hErr').textContent = err.message; }
+      });
+    }
+  }
+  if (view.type === 'dish') {
+    const D = view.draft, d = D.dishes.find((x) => x.id === view.did);
+    if (t.id === 'dsave') {
+      const title = $('dt').value.trim();
+      if (!$('dc').value) return void ($('derr').textContent = 'Pick a category.');
+      if (!title) return void ($('derr').textContent = 'What are you bringing?');
+      let by = $('db').value; if (by === '__all') by = D.people.map((p) => p.name).join(' & ');
+      const vals = { cat: $('dc').value, title, desc: $('dd').value.trim(), by };
+      if (d) Object.assign(d, vals); else D.dishes.push({ id: uid(), ...vals });
+      return open({ ...rctx(), type: 'h' });
+    }
+    if (t.id === 'drm') { D.dishes = D.dishes.filter((x) => x !== d); return open({ ...rctx(), type: 'h' }); }
+  }
+});
+document.addEventListener('input', (e) => {
+  const x = e.target;
+  if (view?.type === 'planner' && x.id === 'pWho') view.who = x.value;
+  if (view?.type === 'tpl' && x.id === 'tName') view.draft.name = x.value;
+  if (view?.type === 'list') {
+    if (x.id === 'lName') view.draft.name = x.value;
+    if (x.dataset.lpname) { const [a, b] = x.dataset.lpname.split(':').map(Number); view.draft.households[a][b].name = x.value; }
+  }
+  if (x.dataset.catname !== undefined && view?.f) view.f.cats[+x.dataset.catname].name = x.value;
+  if (view?.type === 'ev') { if (x.id === 'tplNewName') view.f.tplNewName = x.value; else updTpl(); }
+  if (x.id === 'msg') { fit(); $('waGo').href = waLink(x.value); }
+});
+document.addEventListener('change', (e) => {
+  if (view?.type !== 'h') return;
+  const D = view.draft, x = e.target;
+  if (x.dataset.rename) { const q = D.people.find((p) => p.id === x.dataset.rename), v = x.value.trim(); if (v && v !== q.name) { D.dishes.forEach((d) => { if (d.by === q.name) d.by = v; }); q.name = v; } else x.value = q.name; }
+  if (x.id === 'note') D.note = x.value.trim();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && view) { const c = document.querySelector('.cwrap'); if (c) return c.remove(); return isEditView() ? (view.type === 'dish' ? open({ ...rctx(), type: 'h' }) : cancelEdit()) : backOrClose(); }
+  if (e.key !== 'Enter') return;
+  const x = e.target;
+  if (x.id === 'addName') { e.preventDefault(); $('addGo').click(); }
+  if (x.dataset.lpaddin !== undefined) { e.preventDefault(); document.querySelector(`[data-lpadd="${x.dataset.lpaddin}"]`)?.click(); }
+  if (x.id === 'newName') { e.preventDefault(); $('newGo')?.click(); }
+});
+
+// ---------- start up and stay fresh ----------
+async function loadEvent() {
+  try { S = await api('GET', `/api/events/${encodeURIComponent(EID)}`); remember(S); loadErr = ''; }
+  catch (e) { S = null; loadErr = e.message; if (e.status === 404) { EID = null; go(BASE, true); } }
+}
+async function refresh() {
+  if (!S || document.visibilityState !== 'visible' || busy) return;
+  try {
+    const doc = await api('GET', `/api/events/${S.id}`);
+    $('offline').innerHTML = '';
+    if (doc.v !== S.v) { S = doc; remember(S); render(); if (view && !view.form && !isEditView()) redraw(); }
+  } catch (e) { if (e.status === 0) $('offline').innerHTML = '<div class="offline">You’re offline. Changes from others will show when you reconnect.</div>'; }
+}
+async function boot() {
+  if (PK) {
+    try { P = await api('GET', '/api/me'); }
+    catch (e) { if (e.status === 403) plannerOff = true; if (e.status === 401) { PK = ''; store.del('potluck-planner'); } }
+  }
+  if (EID) await loadEvent();
+  render();
+  if (START) return open({ type: 'redeem' });
+  if (S && !me) open({ type: 'who' });
+}
+window.addEventListener('popstate', () => location.reload());
+document.addEventListener('visibilitychange', refresh);
+setInterval(refresh, 15000);
+boot();
+}

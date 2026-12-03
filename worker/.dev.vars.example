@@ -1,0 +1,2 @@
+# Copy to .dev.vars for local development (npx wrangler dev uses a local D1 database)
+OWNER_SETUP_CODE=local-owner-code

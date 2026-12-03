@@ -1,0 +1,26 @@
+# Cloudflare Worker: the gatekeeper between the page and the database (Cloudflare D1).
+# It also serves the page itself (from ../web), so everything lives at one address.
+name = "gittogether"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[assets]
+directory = "../web"
+binding = "ASSETS"
+run_worker_first = true      # lets event links get a proper WhatsApp preview
+
+# The database: Cloudflare D1. Create it once (dashboard: Storage & Databases > D1 > Create, name it gittogether),
+# then paste its Database ID below. The table is created automatically the first time the app runs.
+[[d1_databases]]
+binding = "DB"
+database_name = "gittogether"
+database_id = "b945a484-4522-48ef-b102-194dd7928f40"
+
+[vars]
+# Only needed if the page is hosted somewhere else (e.g. GitHub Pages): that site's address, e.g. "https://seabrendan.github.io"
+ALLOWED_ORIGIN = ""
+
+# Secret (set in the dashboard under Settings > Variables and Secrets, or `npx wrangler secret put OWNER_SETUP_CODE`):
+#   OWNER_SETUP_CODE   a long random phrase; open <your address>/?start=<it> once to become the owner
+# (Upstash also still works instead of D1: remove the [[d1_databases]] block and add UPSTASH_URL + UPSTASH_TOKEN secrets.)
