@@ -26,6 +26,7 @@ const JOIN = qs.get('p');
 let PK = store.get('potluck-planner') || '';      // this phone's planner key, if it has one
 let P = null;                                      // the planner (lists, saved events, my events, shared planners)
 let plannerOff = false;
+let plannerGone = false;                          // this device's planner access was removed or turned down
 let pendingInfo = null;                            // this device is waiting for the organiser's approval
 let S = null;                                      // the open event
 let me = store.get('potluck-me') || '';
@@ -62,7 +63,7 @@ function linkBlock(link) {
   return `<div class="lbl big">Send this link:</div><div class="linkbox"><input id="linkOut" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn" id="copyLink">Copy</button></div>`;
 }
 function setPlanner(r) {
-  PK = r.key; store.set('potluck-planner', PK); plannerOff = false;
+  PK = r.key; store.set('potluck-planner', PK); plannerOff = false; plannerGone = false;
   if (r.status === 'pending') { P = null; pendingInfo = { name: r.name, ownerName: r.ownerName }; return; }
   P = r.planner; pendingInfo = null;
   if (!me && P.name) { me = P.name; store.set('potluck-me', me); }
@@ -184,7 +185,7 @@ function render() {
       $('wText').textContent = own ? 'This device is waiting to join your planner. Approve it from a device you already use (Home, at the top), then tap Check again.' : `This device is waiting for ${pendingInfo.ownerName} to approve it for ${pendingInfo.name}’s planner. Let ${pendingInfo.ownerName} know, then tap Check again.`;
     }
     else if (P) { $('wTitle').textContent = 'Plan a get-together'; $('wText').textContent = 'Set up the event, then share the link in your family WhatsApp group. Everyone can RSVP for their household and say what they’re bringing.'; }
-    else { $('wTitle').textContent = 'GitTogether'; $('wText').textContent = plannerOff ? 'Your planner has been turned off, so you can’t set up new events. You can still open event links.' : 'To set up events you need a setup link from the organiser. If someone sent you an event link, open that instead.'; }
+    else { $('wTitle').textContent = 'GitTogether'; $('wText').textContent = plannerOff ? 'Your planner has been turned off, so you can’t set up new events. You can still open event links.' : plannerGone ? 'This device no longer has access to the planner. To ask for access again, open your planner link. You can still open event links.' : 'To set up events you need a planner link from the organiser. If someone sent you an event link, open that instead.'; }
     $('homeEvents').innerHTML = homeEventsHTML();
     return;
   }
@@ -847,7 +848,7 @@ document.addEventListener('click', async (e) => {
   }
   if (t.id === 'checkBtn') {
     try { P = await api('GET', '/api/me'); pendingInfo = null; render(); snack(`Approved. Your planner is ready${P.name ? ', ' + P.name : ''}`); }
-    catch (err) { if (err.status === 401) { PK = ''; store.del('potluck-planner'); pendingInfo = null; render(); snack('This device wasn’t approved. Ask the organiser.'); } else snack(err.data?.pending ? 'Still waiting for approval' : err.message); }
+    catch (err) { if (err.status === 401) { PK = ''; store.del('potluck-planner'); pendingInfo = null; plannerGone = true; render(); } else snack(err.data?.pending ? 'Still waiting for approval' : err.message); }
     return;
   }
   if (view?.type === 'paste' && t.id === 'pasteGo') {
@@ -1059,7 +1060,7 @@ async function refresh() {
 async function boot() {
   if (PK) {
     try { P = await api('GET', '/api/me'); }
-    catch (e) { if (e.status === 403) { if (e.data?.pending) pendingInfo = e.data; else plannerOff = true; } if (e.status === 401) { PK = ''; store.del('potluck-planner'); } }
+    catch (e) { if (e.status === 403) { if (e.data?.pending) pendingInfo = e.data; else plannerOff = true; } if (e.status === 401) { PK = ''; store.del('potluck-planner'); plannerGone = true; } }
   }
   if (EID) await loadEvent();
   render();

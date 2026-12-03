@@ -1,6 +1,6 @@
 // GitTogether gatekeeper: a Cloudflare Worker that sits between the web page and the Upstash database.
 // The page never sees the database key. Every request is checked here:
-//  - only the owner's planner can create setup links, and each setup link works once;
+//  - only the owner can hand out planner links and approve each extra device;
 //  - only active planners can create events, guest lists and saved events;
 //  - anyone with an event link can view that event and update its RSVPs and dishes;
 //  - edits are sent as small "operations" and merged, so people editing at once don't overwrite each other.
