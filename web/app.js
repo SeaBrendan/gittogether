@@ -583,8 +583,9 @@ async function saveEvent() {
       const households = fromLists(f.lists, []);
       if (E.host) {
         const hp = households.flatMap((h) => h.people).find((p) => p.name.toLowerCase() === E.host.toLowerCase());
-        if (hp) hp.status = 'going'; else households.unshift({ id: uid(), note: '', people: [{ id: uid(), name: E.host, status: 'going', kid: false }] });
-        me = E.host; store.set('potluck-me', me);
+        // The host is marked going if they're on the guest list. Only an event with no guest list gets a household for them.
+        if (hp) { hp.status = 'going'; me = hp.name; store.set('potluck-me', me); }
+        else if (!households.length) { households.push({ id: uid(), note: '', people: [{ id: uid(), name: E.host, status: 'going', kid: false }] }); me = E.host; store.set('potluck-me', me); }
       }
       const doc = await api('POST', '/api/events', { event: E, icon: f.icon, cats: cats.map(({ name, target }) => ({ name, target })), households, lists: f.lists, who: me });
       S = doc; EID = doc.id; remember(doc); loadErr = '';
@@ -689,10 +690,17 @@ async function send(ops, text) {
   S = doc; remember(S); render();
   return doc;
 }
+function removeWholeRsvp() {
+  const hid = view.hid, names = view.orig.people.map((x) => x.name).join(', ');
+  return confirmBox('Remove this whole RSVP?', `${names} will be taken off the event, along with what they’re bringing.`, 'Remove RSVP', async () => {
+    const l = `removed the RSVP for ${names}`;
+    try { await send([{ op: 'household.remove', hid }], l); close(); openShare([l]); } catch (err) { $('hErr').textContent = err.message; }
+  });
+}
 async function commitRsvp() {
   if (busy) return;
-  const v = view, D = v.draft, O = v.orig, err = (m) => { $('hErr').textContent = m; };
-  if (!D.people.length) return err(v.isNew ? 'Add at least one person.' : 'Add someone, or use “Remove this whole RSVP” below.');
+  const v = view, D = v.draft, O = v.orig, err = (m) => { const e = $('hErr'); e.textContent = m; try { e.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch {} };
+  if (!D.people.length) return v.isNew ? err('Add at least one person.') : removeWholeRsvp();
   if (D.people.some((p) => !p.name.trim())) return err('Every person needs a name.');
   const lines = rsvpLines(O, D, v.isNew);
   if (!lines.length) { close(); return snack('No changes'); }
@@ -1037,13 +1045,7 @@ document.addEventListener('click', async (e) => {
     if (t.id === 'addGo') { const v = $('addName').value.trim(); if (!v) return $('addName').focus(); D.people.push({ id: uid(), name: v, status: 'going', kid: false }); return redraw(); }
     if (ds.d) return open({ ...rctx(), type: 'dish', did: ds.d, form: true });
     if (t.id === 'addDish') return open({ ...rctx(), type: 'dish', form: true });
-    if (t.id === 'rmH') {
-      const hid = view.hid, names = view.orig.people.map((x) => x.name).join(', ');
-      return confirmBox('Remove this whole RSVP?', `${names} will be taken off the list, along with what they’re bringing.`, 'Remove RSVP', async () => {
-        const l = `removed the RSVP for ${names}`;
-        try { await send([{ op: 'household.remove', hid }], l); close(); openShare([l]); } catch (err) { $('hErr').textContent = err.message; }
-      });
-    }
+    if (t.id === 'rmH') return removeWholeRsvp();
   }
   if (view.type === 'dish') {
     const D = view.draft, d = D.dishes.find((x) => x.id === view.did);
