@@ -224,7 +224,10 @@ function render() {
 function open(v) { view = v; redraw(true); }
 // True while the person is typing in a window, so background refreshes leave it alone.
 const typing = () => { const a = document.activeElement; return !!(a && a.closest && a.closest('.sheet') && a.matches('input,textarea,select')); };
-function close() { view = null; $('layer').innerHTML = ''; }
+function close() {
+  if (view?.type === 'who' && S && me) { const a = askedMap(); a[S.id] = me.toLowerCase(); store.set('potluck-asked', JSON.stringify(a)); }
+  view = null; $('layer').innerHTML = '';
+}
 function redraw(first) {
   if (!view) return;
   if (view.form && !first) return; // never rebuild a form someone is typing in
@@ -815,7 +818,17 @@ function cancelEdit() {
           : v.isNew ? 'Your RSVP hasn’t been saved yet. If you close now, it will be lost.' : 'The changes you made to this RSVP haven’t been saved and will be lost.',
     'Discard changes', backOrClose);
 }
-function pick(name) { me = name.trim(); store.set('potluck-me', me); const after = view?.after; close(); render(); snack(`Hi ${me}`); if (after) after(); }
+// Ask Who are you? when this device has no name yet, or its name isn't on this event.
+// Asked once per event and name, so picking a name that isn't listed yet doesn't nag.
+function askedMap() { try { return JSON.parse(store.get('potluck-asked')) || {}; } catch { return {}; } }
+function needWho() {
+  if (!S || !S.households.length) return false;
+  if (!me) return true;
+  return !mine() && askedMap()[S.id] !== me.toLowerCase();
+}
+function pick(name) {
+  me = name.trim(); store.set('potluck-me', me);
+  if (S) { const a = askedMap(); a[S.id] = me.toLowerCase(); store.set('potluck-asked', JSON.stringify(Object.fromEntries(Object.entries(a).slice(-50)))); } const after = view?.after; close(); render(); snack(`Hi ${me}`); if (after) after(); }
 
 // ---------- taps ----------
 $('meBtn').onclick = () => open({ type: 'who' });
@@ -847,7 +860,7 @@ document.addEventListener('click', async (e) => {
   // Switch between events and the home screen without reloading the page.
   if (t.classList.contains('home-ev') && !view) {
     e.preventDefault(); EID = new URL(t.href).searchParams.get('e'); go(eventLink(EID));
-    await loadEvent(); render(); $('app').scrollTop = 0; if (S && !me) open({ type: 'who' }); return;
+    await loadEvent(); render(); $('app').scrollTop = 0; if (needWho()) open({ type: 'who' }); return;
   }
   if (t.id === 'homeLink') {
     e.preventDefault(); go(BASE); S = null; EID = null; loadErr = '';
@@ -1098,7 +1111,7 @@ async function boot() {
   render();
   if (START) return open({ type: 'redeem' });
   if (JOIN) return open({ type: 'join', code: JOIN });
-  if (S && !me) open({ type: 'who' });
+  if (needWho()) open({ type: 'who' });
 }
 window.addEventListener('popstate', () => location.reload());
 document.addEventListener('visibilitychange', refresh);
