@@ -1054,6 +1054,8 @@ document.addEventListener('keydown', (e) => {
 async function loadEvent() {
   try { S = await api('GET', `/api/events/${encodeURIComponent(EID)}`); remember(S); loadErr = ''; }
   catch (e) { S = null; loadErr = e.message; if (e.status === 404) { EID = null; go(BASE, true); } }
+  // Planners keep every event they open in Your events, on all their devices.
+  if (S && P && !(P.events || []).some((x) => x.id === S.id)) api('PUT', `/api/me/events/${S.id}`).then((v) => { P = v; }, () => {});
 }
 async function refresh() {
   if (!S || document.visibilityState !== 'visible' || busy) return;

@@ -482,6 +482,21 @@ async function routeApi(req, env, store, path) {
     }).catch(() => {});
     return json(doc, 201);
   }
+  // A planner opened this event: keep it in their "Your events" on all their devices (co-planning).
+  if ((r = m(/^\/api\/me\/events\/([A-Za-z0-9_-]+)$/)) && req.method === 'PUT') {
+    const p = await loadPlanner(req, store);
+    const raw = await store.get(K.event(r[1]));
+    if (!raw) throw new HttpError(404, 'Not found');
+    const ev = JSON.parse(raw);
+    const { doc } = await update(store, K.planner(p.id), (d) => {
+      if (!d.events.some((x) => x.id === ev.id)) d.events = [{ id: ev.id, title: ev.event.title, date: ev.event.date }, ...d.events].slice(0, LIMITS.events);
+    });
+    if (ev.by !== p.id) await update(store, K.event(ev.id), (d) => {
+      d.planners ||= [];
+      if (!d.planners.includes(p.id)) d.planners = [...d.planners, p.id].slice(-50);
+    }, eventTtl).catch(() => {});
+    return json(await meView(store, { ...doc, thisDevice: p.thisDevice }));
+  }
   if ((r = m(/^\/api\/events\/([A-Za-z0-9_-]+)$/)) && req.method === 'GET') {
     const raw = await store.get(K.event(r[1]));
     if (!raw) throw new HttpError(404, 'We couldn’t find that event. The link may be incomplete, or the event has ended and been tidied away.');
@@ -498,11 +513,13 @@ async function routeApi(req, env, store, path) {
       d.v = (d.v || 0) + 1;
       if (line) d.history = [...d.history, { t: Date.now(), who, text: line }].slice(-200);
     }, eventTtl);
-    if (doc.by && (doc.event.title !== before.title || doc.event.date !== before.date)) {
-      await update(store, K.planner(doc.by), (p) => {
-        const e = p.events.find((x) => x.id === doc.id);
-        if (e) Object.assign(e, { title: doc.event.title, date: doc.event.date });
-      }).catch(() => {});
+    if (doc.event.title !== before.title || doc.event.date !== before.date) {
+      for (const pid of new Set([doc.by, ...(doc.planners || [])].filter(Boolean))) {
+        await update(store, K.planner(pid), (p) => {
+          const e = p.events.find((x) => x.id === doc.id);
+          if (e) Object.assign(e, { title: doc.event.title, date: doc.event.date });
+        }).catch(() => {});
+      }
     }
     return json(doc);
   }

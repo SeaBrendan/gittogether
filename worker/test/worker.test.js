@@ -230,3 +230,21 @@ test('planner links can include chosen past events in the new planner’s event 
   const red = await join(inv.data.code);
   assert.deepEqual(red.data.planner.events.map((e) => e.id), [b.data.id]);
 });
+
+test('co-planning: an event a planner opens is saved to their planner and renames reach everyone', async () => {
+  const ok = await owner();
+  const inv = await call('POST', '/api/invites', { name: 'Siobhan' }, ok);
+  const sib = (await join(inv.data.code)).data.key;
+  const ev = await call('POST', '/api/events', { event: { title: 'Game night', date: '2027-01-09' }, cats: CATS }, ok);
+  assert.equal((await call('PUT', `/api/me/events/${ev.data.id}`)).status, 401, 'needs a planner');
+  const r = await call('PUT', `/api/me/events/${ev.data.id}`, null, sib);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.events.map((e) => e.title), ['Game night']);
+  await call('PUT', `/api/me/events/${ev.data.id}`, null, sib);
+  assert.equal((await call('GET', '/api/me', null, sib)).data.events.length, 1, 'no duplicates');
+  // Siobhan renames it; the owner's list and hers both update.
+  assert.equal((await call('POST', `/api/events/${ev.data.id}/ops`, { who: 'Siobhan', ops: [{ op: 'event.set', fields: { title: 'Board game night', date: '2027-01-16' } }] })).status, 200);
+  assert.equal((await call('GET', '/api/me', null, ok)).data.events[0].title, 'Board game night');
+  assert.equal((await call('GET', '/api/me', null, sib)).data.events[0].date, '2027-01-16');
+  assert.equal((await call('PUT', '/api/me/events/nope', null, sib)).status, 404);
+});
