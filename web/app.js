@@ -165,6 +165,8 @@ function render() {
   $('eventLogo').innerHTML = logo(has ? S.icon : 'potluck') + (has && canEdit() ? PENCIL : '');
   $('eventLogo').disabled = !has || !canEdit();
   $('editEvBtn').hidden = !canEdit();
+  $('accBtn').hidden = !(has && S.access?.creator);
+  if (has) $('accBtn').textContent = `Who can edit: ${S.lock ? (S.pin ? 'only me and co-planners' : 'only me') : 'anyone invited'}`;
   $('coBtn').hidden = !(has && P && S.coOn && !S.access?.creator && !S.access?.co);
   $('kindLabel').textContent = has ? typeLabel(S.icon) : 'GitTogether';
   $('kindPage').textContent = has ? 'Event page' : 'Planner';
@@ -270,6 +272,12 @@ const VIEWS = {
       <label class="f" for="pnIn">Your name<input id="pnIn" value="${esc(P.name)}" autocomplete="name" maxlength="60"></label>
       <p class="err" id="pnErr"></p>
       <button type="button" class="btn" id="pnGo">Save</button>`;
+  },
+  acc() {
+    return head('Who can edit', false, 'family') + `<p class="sub">Guests can always RSVP and say what they’re bringing. This decides who can change the event itself.</p>
+      <div class="access" id="accRows">${accessHTML()}</div>
+      <p class="err" id="accErr"></p>
+      <button type="button" class="btn" id="accSave">Save</button>`;
   },
   copin() {
     return head('Co-planner', false, 'family') + `<p class="sub">Enter the PIN the event’s planner gave you. As a co-planner you can edit this event, just like them.</p>
@@ -544,8 +552,10 @@ function updTpl() {
     if (pm) { const has = !!$(iid).value.trim(); lab.classList.toggle('pick', !has); pm.hidden = has; }
   }
 }
+const curAccess = () => (S.access?.creator ? { lock: !!S.lock, pinOn: !!S.pin, pin: S.pin || '', co: clone(S.co || []), coRm: [] } : null);
+function openAccess() { open({ type: 'acc', mode: 'edit', form: true, f: { acc: curAccess() } }); }
 function openEdit() {
-  const acc = S.access?.creator ? { lock: !!S.lock, pinOn: !!S.pin, pin: S.pin || '', co: clone(S.co || []), coRm: [] } : null;
+  const acc = curAccess();
   open({ type: 'ev', mode: 'edit', form: true, f: { lists: [], icon: S.icon, cats: S.cats.map((c) => ({ ...c })), hh: clone(S.households), acc } });
 }
 // Can this device change the event's details? Old events (and old servers) let everyone.
@@ -917,6 +927,7 @@ function pick(name) {
 // ---------- taps ----------
 $('meBtn').onclick = () => open({ type: 'who' });
 $('recentBtn').onclick = () => open({ type: 'hist' });
+$('accBtn').onclick = openAccess;
 $('mainBtn').onclick = () => (S ? myRsvp() : P ? openSetup() : null);
 $('editEvBtn').onclick = openEdit;
 $('listsBtn2').onclick = () => open({ type: 'lists' });
@@ -1078,6 +1089,22 @@ document.addEventListener('click', async (e) => {
     if (ds.usetpl) { const tp = tpls().find((x) => x.id === ds.usetpl); openBlank('saved'); if (tp) applyTpl(tp); return; }
     if (ds.uselist) { openBlank('saved'); view.f.fromList = ds.uselist; view.f.lists = [ds.uselist]; return open(view); }
   }
+  if (view?.f?.acc) {
+    const a = view.f.acc;
+    if (ds.lock !== undefined) { a.lock = ds.lock === '1'; redrawAccess(); return; }
+    if (ds.copin !== undefined) { a.pinOn = !a.pinOn; if (a.pinOn && !a.pin) a.pin = String(Math.floor(1000 + Math.random() * 9000)); redrawAccess(); return; }
+    if (ds.corm) { a.coRm.push(ds.corm); redrawAccess(); return; }
+  }
+  if (view?.type === 'acc' && t.id === 'accSave') {
+    const a = view.f.acc, e = accessCheck(a);
+    if (e) { $('accErr').textContent = e; return; }
+    const x = accessOps(a);
+    if (!x.ops.length) { close(); return snack('No changes'); }
+    if (busy) return; busy = true;
+    try { await send(x.ops, x.parts.join('; ') || 'changed the co-planner settings'); close(); if (x.parts.length) openShare(x.parts); else snack('Saved'); }
+    catch (err) { $('accErr').textContent = err.message; } finally { busy = false; }
+    return;
+  }
   if (view?.type === 'ev') {
     const f = view.f;
     setTimeout(updTpl);
@@ -1102,11 +1129,6 @@ document.addEventListener('click', async (e) => {
     if (t.id === 'newListF') { captureEv(); return openList(null, view); }
     if (t.id === 'addCat') { f.cats.push({ id: null, name: '', target: 0 }); $('catRows').innerHTML = catRowsHTML(); document.querySelector('#catRows .cr:last-child input').focus(); return; }
     if (t.id === 'eSave') return saveEvent();
-    if (f.acc) {
-      if (ds.lock !== undefined) { f.acc.lock = ds.lock === '1'; redrawAccess(); return; }
-      if (ds.copin !== undefined) { f.acc.pinOn = !f.acc.pinOn; if (f.acc.pinOn && !f.acc.pin) f.acc.pin = String(Math.floor(1000 + Math.random() * 9000)); redrawAccess(); return; }
-      if (ds.corm) { f.acc.coRm.push(ds.corm); redrawAccess(); return; }
-    }
     if (f.hh) {
       const ix = (v) => v.split(':').map(Number);
       if (ds.ghrm !== undefined) { f.hh.splice(+ds.ghrm, 1); return redrawGuests(); }
@@ -1167,7 +1189,7 @@ document.addEventListener('input', (e) => {
     if (x.dataset.lpname) { const [a, b] = x.dataset.lpname.split(':').map(Number); view.draft.households[a][b].name = x.value; }
   }
   if (x.dataset.catname !== undefined && view?.f) view.f.cats[+x.dataset.catname].name = x.value;
-  if (view?.type === 'ev' && x.id === 'coPin') { view.f.acc.pin = x.value.replace(/\D/g, ''); if (x.value !== view.f.acc.pin) x.value = view.f.acc.pin; return; }
+  if (view?.f?.acc && x.id === 'coPin') { view.f.acc.pin = x.value.replace(/\D/g, ''); if (x.value !== view.f.acc.pin) x.value = view.f.acc.pin; return; }
   if (view?.type === 'ev' && x.dataset.gpname) { const [a, b] = x.dataset.gpname.split(':').map(Number); view.f.hh[a].people[b].name = x.value; return; }
   if (view?.type === 'ev') { if (x.id === 'tplNewName') view.f.tplNewName = x.value; else updTpl(); }
   if (x.id === 'msg') { fit(); $('waGo').href = waLink(x.value); }
