@@ -21,7 +21,7 @@ The page never sees the database key. The Worker enforces the rules: owner-only 
 
 Everything runs on **Cloudflare** (free plan): the Worker serves the page and keeps the data in a Cloudflare **D1** database. You need a GitHub account and a Cloudflare account.
 
-1. **GitHub:** put the contents of this `gittogether/` folder at the root of its own repository (e.g. `gittogether`), so it has `web/`, `worker/`, `README.md` and `.github/`. No keys are in the code.
+1. **GitHub:** this repository holds everything: `web/` (the page) and `worker/` (the gatekeeper). No keys are in the code.
 2. **Cloudflare D1:** in the Cloudflare dashboard, go to **Storage & Databases → D1 SQL Database → Create**. Name it `gittogether` and create it. Copy its **Database ID** into `worker/wrangler.toml` (replace `PASTE-YOUR-D1-DATABASE-ID-HERE`). The table is created automatically on first use.
 3. **Cloudflare Worker:** go to **Workers & Pages → Create → Import a repository**. Connect GitHub and pick the repository. Set the **root directory** to `worker` and the **deploy command** to `npx wrangler deploy`.
 4. **Owner code:** open the Worker's **Settings → Variables and Secrets**. Add a **Secret** named `OWNER_SETUP_CODE` whose value is a long random phrase only you know.
