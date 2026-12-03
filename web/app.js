@@ -220,6 +220,8 @@ function render() {
 
 // ---------- windows ----------
 function open(v) { view = v; redraw(true); }
+// True while the person is typing in a window, so background refreshes leave it alone.
+const typing = () => { const a = document.activeElement; return !!(a && a.closest && a.closest('.sheet') && a.matches('input,textarea,select')); };
 function close() { view = null; $('layer').innerHTML = ''; }
 function redraw(first) {
   if (!view) return;
@@ -810,8 +812,12 @@ $('tplsBtn2').onclick = () => open({ type: 'tpls' });
 $('plannerBtn2').onclick = openPlanner;
 $('pasteBtn').onclick = () => open({ type: 'paste' });
 
+// Only a tap that starts AND ends on the dimmed area closes a window. A drag that starts in a field
+// (e.g. selecting text) and ends outside must not. Edit windows ignore outside taps: use ✓ or ✕.
+let downOnScrim = false;
+document.addEventListener('pointerdown', (e) => { downOnScrim = e.target.id === 'scrim'; }, true);
 document.addEventListener('click', async (e) => {
-  if (e.target.id === 'scrim') { if (e.target.closest('.cwrap')) return; return isEditView() ? (view.type === 'dish' ? open({ ...rctx(), type: 'h' }) : cancelEdit()) : backOrClose(); }
+  if (e.target.id === 'scrim') { const ok = downOnScrim; downOnScrim = false; if (!ok || isEditView() || view?.form) return; return backOrClose(); }
   if (e.target.closest('.cwrap')) return;
   const t = e.target.closest('button,a'); if (!t) return;
   const ds = t.dataset;
@@ -1054,7 +1060,7 @@ async function refresh() {
   try {
     const doc = await api('GET', `/api/events/${S.id}`);
     $('offline').innerHTML = '';
-    if (doc.v !== S.v) { S = doc; remember(S); render(); if (view && !view.form && !isEditView()) redraw(); }
+    if (doc.v !== S.v) { S = doc; remember(S); render(); if (view && !view.form && !isEditView() && !typing()) redraw(); }
   } catch (e) { if (e.status === 0) $('offline').innerHTML = '<div class="offline">You’re offline. Changes from others will show when you reconnect.</div>'; }
 }
 async function boot() {
