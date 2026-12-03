@@ -4,6 +4,7 @@ A phone-first web app for planning family get-togethers from WhatsApp:
 
 - **RSVPs by household:** one person replies for the whole family (Going / Maybe / No, plus a Child flag).
 - **Potluck categories:** each dish shows who it's from, and "Still needed" shows what's missing.
+- **Simple RSVP page:** guests see the event, then 👍 / 👎 / ❓ for each person in their household, and **Send RSVP**. **Who’s coming** and **Bring a dish** open more of the page; those buttons stay pinned at the top. Nothing is saved until **Send RSVP**. Each household in Who’s coming has an **RSVP for** button, so anyone can reply for another household.
 - **Open editing with no sign-in:** anyone with an event link can update any RSVP. Saves merge, so two people editing at once don't overwrite each other.
 - **Tell the group:** after every save, a ready-written WhatsApp update lists what changed and links back to the event.
 - **Planners:** you (the owner) and anyone you give a planner to can create events, guest lists and saved (repeatable) events.
