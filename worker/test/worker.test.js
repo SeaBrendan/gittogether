@@ -248,3 +248,17 @@ test('co-planning: an event a planner opens is saved to their planner and rename
   assert.equal((await call('GET', '/api/me', null, sib)).data.events[0].date, '2027-01-16');
   assert.equal((await call('PUT', '/api/me/events/nope', null, sib)).status, 404);
 });
+
+test('planners can change their own name; the organiser sees the new name', async () => {
+  const ok = await owner();
+  const r = await call('PUT', '/api/me/name', { name: 'Brendan O’Meara' }, ok);
+  assert.equal(r.status, 200); assert.equal(r.data.name, 'Brendan O’Meara');
+  const inv = await call('POST', '/api/invites', { name: 'Siobhan' }, ok);
+  const sib = (await join(inv.data.code)).data.key;
+  assert.equal((await call('PUT', '/api/me/name', { name: 'Siobhan Kelly' }, sib)).data.name, 'Siobhan Kelly');
+  assert.equal((await call('GET', '/api/me', null, ok)).data.shared[0].name, 'Siobhan Kelly');
+  const d2 = (await join(inv.data.code, 'iPad')).data;
+  assert.equal(d2.name, 'Siobhan Kelly'); assert.equal(d2.ownerName, 'Brendan O’Meara');
+  assert.equal((await call('PUT', '/api/me/name', { name: '' }, ok)).status, 400);
+  assert.equal((await call('PUT', '/api/me/name', { name: 'x' })).status, 401);
+});

@@ -394,6 +394,17 @@ async function routeApi(req, env, store, path) {
   if (path === '/api/me' && req.method === 'GET') {
     return json(await meView(store, await loadPlanner(req, store)));
   }
+  if (path === '/api/me/name' && req.method === 'PUT') {
+    const p = await loadPlanner(req, store);
+    const name = text((await body(req)).name, LIMITS.name, 'Your name', true);
+    const { doc } = await update(store, K.planner(p.id), (d) => { d.name = name; });
+    if (p.role !== 'owner') {
+      // Keep the organiser's list in step.
+      const oid = await store.get(K.owner);
+      if (oid) await update(store, K.planner(oid), (o) => { const x = o.shared.find((y) => y.plannerId === p.id); if (x) x.name = name; }).catch(() => {});
+    }
+    return json(await meView(store, { ...doc, thisDevice: p.thisDevice }));
+  }
   if (path === '/api/me/lists' && req.method === 'PUT') {
     const p = await loadPlanner(req, store);
     const lists = vLists((await body(req)).lists);

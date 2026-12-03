@@ -168,6 +168,8 @@ function render() {
   $('kindPage').textContent = has ? 'Event page' : 'Planner';
   for (const id of ['listsBtn2', 'tplsBtn2']) $(id).hidden = !P;
   $('plannerBtn2').hidden = !isOwner();
+  $('pnameBtn').hidden = !P || has;
+  if (P) $('pnameBtn').innerHTML = `Planning as <b>${esc(P.name)}</b> · change`;
   $('pasteBtn').hidden = !!P || !!pendingInfo || has;
   $('checkBtn').hidden = !pendingInfo || has;
   $('approvals').innerHTML = !has && isOwner() ? approvalsHTML() : '';
@@ -255,6 +257,12 @@ const VIEWS = {
       <label class="f" for="rName">Your name<input id="rName" autocomplete="name" placeholder="Your name" value="${esc(me)}"></label>
       <p class="err" id="rErr"></p>
       <button type="button" class="btn" id="rGo">Set up my planner</button>`;
+  },
+  pname() {
+    return head('Your planner name', false, 'who') + `<p class="sub">This is the name family members see, for example when a device is waiting for approval. It also becomes your name on events on this device, so use the same name as on your guest lists.</p>
+      <label class="f" for="pnIn">Your name<input id="pnIn" value="${esc(P.name)}" autocomplete="name" maxlength="60"></label>
+      <p class="err" id="pnErr"></p>
+      <button type="button" class="btn" id="pnGo">Save</button>`;
   },
   join() {
     return head('Your planner', false, 'family') + `<p class="sub">Set up your GitTogether planner on this device, so you can create events, guest lists and saved events.</p>
@@ -818,6 +826,7 @@ $('listsBtn2').onclick = () => open({ type: 'lists' });
 $('tplsBtn2').onclick = () => open({ type: 'tpls' });
 $('plannerBtn2').onclick = openPlanner;
 $('pasteBtn').onclick = () => open({ type: 'paste' });
+$('pnameBtn').onclick = () => open({ type: 'pname' });
 
 // Only a tap that starts AND ends on the dimmed area closes a window. A drag that starts in a field
 // (e.g. selecting text) and ends outside must not. Edit windows ignore outside taps: use ✓ or ✕.
@@ -858,6 +867,14 @@ document.addEventListener('click', async (e) => {
     const run = async () => { try { P = await api('POST', '/api/devices', { pid: ds.pid, did: ds.did, action: act }); if (view) redraw(); render(); snack(act === 'approve' ? 'Approved' : act === 'deny' ? 'Request turned down' : 'Device removed'); } catch (err) { snack(err.message); } };
     if (act === 'remove') return confirmBox(`Remove ${ds.dname}?`, 'That device won’t be able to use the planner any more. Opening the planner link there again will ask for your approval.', 'Remove', run);
     return run();
+  }
+  if (view?.type === 'pname' && t.id === 'pnGo') {
+    const name = $('pnIn').value.trim();
+    if (!name) { $('pnErr').textContent = 'Enter your name'; return; }
+    if (busy) return; busy = true;
+    try { P = await api('PUT', '/api/me/name', { name }); me = name; store.set('potluck-me', me); close(); render(); snack(`Saved. You’re ${name}`); }
+    catch (err) { $('pnErr').textContent = err.message; } finally { busy = false; }
+    return;
   }
   if (t.id === 'checkBtn') {
     try { P = await api('GET', '/api/me'); pendingInfo = null; render(); snack(`Approved. Your planner is ready${P.name ? ', ' + P.name : ''}`); }
