@@ -205,6 +205,8 @@ function render() {
   $('evWhen').textContent = [fmtWhen(E), E.place].filter(Boolean).join(' · ');
   const det = [E.host ? `Hosted by ${E.host}` : '', E.details].filter(Boolean).join('. ');
   $('evDetails').hidden = !det; $('evDetails').textContent = det;
+  const invP = S.households.reduce((n, h) => n + h.people.length, 0);
+  $('evInv').hidden = !invP; $('evInv').innerHTML = `<b>${invP}</b> invited · ${pl(S.households.length, 'household')}`;
   $('meBtn').innerHTML = me ? `You're <b>${esc(me)}</b> · change` : '<b>Who are you?</b>';
   const T = tally();
   $('stats').innerHTML = `<span class="n">${T.going}</span><span class="l">going</span><span class="r"><b class="fig">${pl(T.families, 'family', 'families')}</b> · <b class="fig">${pl(T.adults, 'adult')}</b> · <b class="fig">${pl(T.kids, 'kid')}</b></span><span class="r">${T.maybe} maybe · ${pl(S.dishes.length, 'dish', 'dishes')}${T.waiting.length ? ` · waiting on ${pl(T.waiting.length, 'family', 'families')}` : ''}</span>`;
@@ -404,7 +406,7 @@ const VIEWS = {
       <div class="lbl">Note</div>
       <div class="note"><textarea id="note" placeholder="Allergies, arriving late…" aria-label="Note" maxlength="300">${esc(D.note)}</textarea></div>
       <p class="err" id="hErr"></p>
-      ${view.isNew ? '' : '<div class="links"><span></span><button type="button" class="danger" id="rmH">Remove this whole RSVP</button></div>'}`;
+      ${view.isNew ? '' : '<div class="links"><span></span><button type="button" class="danger" id="rmH">Remove from event</button></div>'}`;
   },
   dish() {
     const D = view.draft, d = D.dishes.find((x) => x.id === view.did);
@@ -857,8 +859,8 @@ async function send(ops, text) {
 }
 function removeWholeRsvp() {
   const hid = view.hid, names = view.orig.people.map((x) => x.name).join(', ');
-  return confirmBox('Remove this whole RSVP?', `${names} will be taken off the event, along with what they’re bringing.`, 'Remove RSVP', async () => {
-    const l = `removed the RSVP for ${names}`;
+  return confirmBox('Remove from event?', `${names} will be taken off this event completely, along with what they’re bringing. Saved guest lists aren’t changed.`, 'Remove from event', async () => {
+    const l = `removed ${names} from the event`;
     try { await send([{ op: 'household.remove', hid }], l); close(); openShare([l]); } catch (err) { $('hErr').textContent = err.message; }
   });
 }
@@ -866,7 +868,7 @@ async function commitRsvp() {
   if (busy) return;
   if (view?.inline) {
     const D = view.draft;
-    if (!D.people.length) { $('hErr').textContent = 'Keep at least one person, or use Remove this whole RSVP.'; return; }
+    if (!D.people.length) { $('hErr').textContent = 'Keep at least one person, or use Remove from event.'; return; }
     if (D.people.some((p) => !p.name.trim())) { $('hErr').textContent = 'Every person needs a name.'; return; }
     R.draft = D; close(); renderRsvp(); snack('Not sent yet. Tap Send RSVP when you’re ready.'); return;
   }
