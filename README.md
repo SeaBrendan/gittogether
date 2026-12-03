@@ -7,6 +7,7 @@ A phone-first web app for planning family get-togethers from WhatsApp:
 - **Open editing with no sign-in:** anyone with an event link can update any RSVP. Saves merge, so two people editing at once don't overwrite each other.
 - **Tell the group:** after every save, a ready-written WhatsApp update lists what changed and links back to the event.
 - **Planners:** you (the owner) and anyone you give a planner to can create events, guest lists and saved (repeatable) events.
+- **Who can edit an event:** when setting up an event, choose **Anyone invited** or **Only me**. With **Only me**, guests can still RSVP and add dishes, but only you can change the event. You can also **Allow co-planners** with a PIN: another planner taps **Co-planner** on the event page, enters the PIN, and can then edit the event too. Change this, or remove co-planners, in Edit event (only the planner who made the event sees these settings).
 - **Controlled hand-outs:** only you can give someone a planner. Each person gets their own planner link; their first device works straight away, and every other device or browser waits for your approval. You can remove devices or turn a planner off.
 
 ```
@@ -33,7 +34,7 @@ Upstash still works instead of D1: remove the `[[d1_databases]]` block from `wra
 
 ## How it behaves
 
-- **Event links** (`…/?e=AbC123…`) are random and unguessable. Anyone with the link can view the event and update RSVPs, dishes and event details. There's no sign-in, and names are whatever people tap or type.
+- **Event links** (`…/?e=AbC123…`) are random and unguessable. Anyone with the link can view the event and update RSVPs and dishes. Event details can be changed by anyone too, unless the event is set to **Only me**. There's no sign-in, and names are whatever people tap or type.
 - **Planners** can create events, guest lists and saved events. Only the owner can give out planner links and approve devices. A turned-off planner can't create anything, but its events keep working.
 - **Planner links** are personal and reusable. The first device is set up straight away; any other device or browser shows up on your Home under **Waiting for your approval**. Remove devices or show someone's link again in **Share the planner**.
 - **Data:** events are deleted automatically about six months after their date. Guest lists and saved events stay until deleted.

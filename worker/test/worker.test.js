@@ -272,3 +272,42 @@ test('removing a household also removes what it was bringing', async () => {
   const r = await call('POST', `/api/events/${ev.data.id}/ops`, { ops: [{ op: 'household.remove', hid: 'h2' }] });
   assert.deepEqual(r.data.dishes.map((d) => d.title), ['Ham']);
 });
+
+test('locked events: only the creator and co-planners (with the PIN) can edit; guests can still RSVP', async () => {
+  const ok = await owner();
+  const sib = (await join((await call('POST', '/api/invites', { name: 'Siobhan' }, ok)).data.code)).data.key;
+  const pat = (await join((await call('POST', '/api/invites', { name: 'Pat' }, ok)).data.code)).data.key;
+  assert.equal((await call('POST', '/api/events', { event: { title: 'X' }, cats: CATS, lock: true, pin: '12' }, ok)).status, 400, 'PIN must be 4-8 digits');
+  const ev = await call('POST', '/api/events', { event: { title: 'Easter lunch', date: '2027-04-04' }, cats: CATS, lock: true, pin: '4821' }, ok);
+  assert.equal(ev.status, 201);
+  assert.equal(ev.data.pin, '4821'); assert.equal(ev.data.access.creator, true);
+  const id = ev.data.id, set = { op: 'event.set', fields: { title: 'Hacked' } };
+  // Guests and other planners see no PIN and can't edit.
+  const g = await call('GET', `/api/events/${id}`);
+  assert.equal(g.data.pin, undefined); assert.equal(g.data.co, undefined); assert.equal(g.data.coOn, true); assert.equal(g.data.access.edit, false);
+  assert.equal((await call('POST', `/api/events/${id}/ops`, { ops: [set] })).status, 403);
+  assert.equal((await call('POST', `/api/events/${id}/ops`, { ops: [set] }, sib)).status, 403);
+  // RSVPs still work.
+  assert.equal((await call('POST', `/api/events/${id}/ops`, { ops: [{ op: 'household.add', household: { id: 'h1', note: '', people: [person('p1', 'Nana')] } }] })).status, 200);
+  // Co-planner PIN.
+  assert.equal((await call('POST', `/api/events/${id}/coplan`, { pin: '4821' })).status, 401, 'needs a planner');
+  assert.equal((await call('POST', `/api/events/${id}/coplan`, { pin: '0000' }, sib)).status, 403);
+  const co = await call('POST', `/api/events/${id}/coplan`, { pin: '4821' }, sib);
+  assert.equal(co.status, 200); assert.equal(co.data.access.co, true); assert.equal(co.data.pin, undefined);
+  assert.equal((await call('POST', `/api/events/${id}/ops`, { ops: [{ op: 'event.set', fields: { title: 'Easter brunch' } }] }, sib)).status, 200);
+  assert.equal((await call('GET', '/api/me', null, sib)).data.events[0].title, 'Easter brunch');
+  // Only the creator changes access or removes co-planners.
+  assert.equal((await call('POST', `/api/events/${id}/ops`, { ops: [{ op: 'event.access', lock: false, pin: '' }] }, sib)).status, 403);
+  const sibId = (await call('GET', `/api/events/${id}`, null, ok)).data.co[0].id;
+  assert.equal((await call('POST', `/api/events/${id}/ops`, { ops: [{ op: 'co.remove', pid: sibId }] }, ok)).status, 200);
+  assert.equal((await call('POST', `/api/events/${id}/ops`, { ops: [set] }, sib)).status, 403, 'removed co-planner');
+  // Wrong PINs lock out after 5 tries.
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', `/api/events/${id}/coplan`, { pin: '1111' }, pat)).status, 403);
+  assert.equal((await call('POST', `/api/events/${id}/coplan`, { pin: '4821' }, pat)).status, 429);
+  // Unlocking lets anyone edit again.
+  assert.equal((await call('POST', `/api/events/${id}/ops`, { ops: [{ op: 'event.access', lock: false, pin: '' }] }, ok)).status, 200);
+  assert.equal((await call('POST', `/api/events/${id}/ops`, { ops: [{ op: 'event.set', fields: { title: 'Open again' } }] })).status, 200);
+  // Events made before this keep working for everyone.
+  const old = await call('POST', '/api/events', { event: { title: 'Old style' }, cats: CATS }, ok);
+  assert.equal(old.data.access.edit, true); assert.equal((await call('GET', `/api/events/${old.data.id}`)).data.access.edit, true);
+});

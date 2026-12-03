@@ -244,6 +244,14 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
 .tpl-save .opt .radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--faint);flex:none}
 .tpl-save .opt[aria-pressed=true]{border-color:var(--accent);font-weight:600}
 .tpl-save .opt[aria-pressed=true] .radio{border-color:var(--accent);box-shadow:inset 0 0 0 4px var(--win-field);background:var(--accent)}
+.access{display:grid;gap:6px}
+.access .opt{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:1.5px solid var(--win-line);background:var(--win-field);border-radius:12px;padding:10px 12px;font-size:16px;cursor:pointer;color:inherit;min-height:46px}
+.access .opt small{font-size:14px;color:var(--soft);font-weight:400}
+.access .opt .radio{width:20px;height:20px;border-radius:50%;border:2px solid var(--faint);flex:none}
+.access .opt[aria-pressed=true]{border-color:var(--accent)}
+.access .opt[aria-pressed=true] .radio{border-color:var(--accent);box-shadow:inset 0 0 0 4px var(--win-field);background:var(--accent)}
+.access .opt .box{width:22px;height:22px;border-radius:6px;border:2px solid var(--faint);flex:none;display:grid;place-items:center;font-size:14px;font-weight:700;color:#fff}
+.access .opt.chk[aria-pressed=true] .box{background:var(--accent);border-color:var(--accent)}
 .chip.newchip{border-style:dashed;color:var(--accent);font-weight:600;background:none}
 .stepbar{border-left:4px solid var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--win-field));border-radius:4px 14px 14px 4px;padding:10px 14px;margin:4px 0 18px}
 .stepbar .n{font-size:13px;font-weight:700;color:var(--accent);letter-spacing:.02em}
@@ -265,7 +273,7 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
       <h1 id="evTitle"></h1>
       <div class="when" id="evWhen"></div>
       <p class="evdet" id="evDetails" hidden></p>
-      <div class="me"><button type="button" class="ghost" id="meBtn"></button><button type="button" class="editev" id="editEvBtn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Edit event</button></div>
+      <div class="me"><button type="button" class="ghost" id="meBtn"></button><button type="button" class="editev" id="editEvBtn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Edit event</button><button type="button" class="editev" id="coBtn" hidden>Co-planner</button></div>
     </div>
     <div id="welcome">
       <h1 id="wTitle">Loading…</h1>

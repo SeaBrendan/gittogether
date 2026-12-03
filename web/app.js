@@ -162,8 +162,10 @@ function homeEventsHTML() {
 function render() {
   const has = !!S;
   $('eventHead').hidden = !has; $('eventBody').hidden = !has; $('welcome').hidden = has;
-  $('eventLogo').innerHTML = logo(has ? S.icon : 'potluck') + (has ? PENCIL : '');
-  $('eventLogo').disabled = !has;
+  $('eventLogo').innerHTML = logo(has ? S.icon : 'potluck') + (has && canEdit() ? PENCIL : '');
+  $('eventLogo').disabled = !has || !canEdit();
+  $('editEvBtn').hidden = !canEdit();
+  $('coBtn').hidden = !(has && P && S.coOn && !S.access?.creator && !S.access?.co);
   $('kindLabel').textContent = has ? typeLabel(S.icon) : 'GitTogether';
   $('kindPage').textContent = has ? 'Event page' : 'Planner';
   for (const id of ['listsBtn2', 'tplsBtn2']) $(id).hidden = !P;
@@ -269,6 +271,12 @@ const VIEWS = {
       <p class="err" id="pnErr"></p>
       <button type="button" class="btn" id="pnGo">Save</button>`;
   },
+  copin() {
+    return head('Co-planner', false, 'family') + `<p class="sub">Enter the PIN the event’s planner gave you. As a co-planner you can edit this event, just like them.</p>
+      <label class="f" for="cpIn">Co-planner PIN<input id="cpIn" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label>
+      <p class="err" id="cpErr"></p>
+      <button type="button" class="btn" id="cpGo">Continue</button>`;
+  },
   join() {
     return head('Your planner', false, 'family') + `<p class="sub">Set up your GitTogether planner on this device, so you can create events, guest lists and saved events.</p>
       <div class="note-box">The first device you use is ready straight away. Each extra device or browser needs the organiser’s approval. Afterwards, bookmark this page or add it to your Home Screen.</div>
@@ -336,7 +344,7 @@ const VIEWS = {
     const need = !!(tp || fl);   // started from saved information: point at what's still missing
     const miss = (v, word) => (need ? ` <span class="pickme"${v ? ' hidden' : ''}>${word}</span>` : '');
     const intro = tm ? `<label class="f" for="tName2">Saved event name<input id="tName2" value="${esc(f.tname)}" placeholder="e.g. Annual potluck" maxlength="120"></label><p class="sub">Every new event made from this starts with these details. The date is picked each time.</p>`
-      : edit ? '<p class="sub">Anyone can change these. Tap ✓ to save or ✕ to cancel.</p>'
+      : edit ? `<p class="sub">${S.lock ? 'Only the event’s planners can change these.' : 'Anyone invited can change these.'} Tap ✓ to save or ✕ to cancel.</p>`
       : tp ? `<div class="from-tpl">${logo(tp.icon)}<div><div class="k">New event based on your saved event</div><div class="n">${esc(tp.name)}</div><p>Change anything you like. The saved event itself stays as it is.</p><button type="button" class="recent" id="tplSwitch">Choose something else</button></div></div>`
       : fl ? `<div class="from-tpl">${logo('family')}<div><div class="k">New event for your saved guest list</div><div class="n">${esc(fl.name)}</div><p>${esc(listSize(fl))} invited.</p><button type="button" class="recent" id="tplSwitch">Choose something else</button></div></div>`
       : '';
@@ -367,6 +375,7 @@ const VIEWS = {
       <p class="sub" style="margin:0 0 4px">Roughly how many of each you’d like. “Any” means no target.</p>
       <div id="catRows">${catRowsHTML()}</div>
       <button type="button" class="plus" id="addCat">+ Add a category</button>
+      ${f.acc ? `<div class="lbl" style="margin-top:24px">Who can edit this event?</div><div class="access" id="accRows">${accessHTML()}</div>` : ''}
       ${edit ? `<div class="lbl big" style="margin-top:28px">Guests on this event</div>
       <p class="sub" style="margin:0 0 8px">Changes here are for this event only. Saved guest lists aren’t changed.</p>
       <div id="gHH">${guestRowsHTML()}</div>
@@ -504,7 +513,8 @@ function catRowsHTML() {
   </div>`).join('');
 }
 function openSetup() { if (tpls().length || lists().length) return open({ type: 'start' }); openBlank('direct'); }
-function openBlank(path = 'new') { open({ type: 'ev', mode: 'setup', form: true, f: { path, lists: [], icon: 'potluck', cats: DEFAULT_CATS.map((c) => ({ ...c, id: null })) } }); }
+function openBlank(path = 'new') { open({ type: 'ev', mode: 'setup', form: true, f: { path, lists: [], icon: 'potluck', cats: DEFAULT_CATS.map((c) => ({ ...c, id: null })), acc: newAccess() } }); }
+const newAccess = () => ({ lock: false, pinOn: false, pin: '', co: [], coRm: [] });
 function tplChanges() {
   const f = view?.f, t = f?.tpl && tpls().find((x) => x.id === f.tpl);
   if (!t || !$('eTitle')) return null;
@@ -534,7 +544,37 @@ function updTpl() {
     if (pm) { const has = !!$(iid).value.trim(); lab.classList.toggle('pick', !has); pm.hidden = has; }
   }
 }
-function openEdit() { open({ type: 'ev', mode: 'edit', form: true, f: { lists: [], icon: S.icon, cats: S.cats.map((c) => ({ ...c })), hh: clone(S.households) } }); }
+function openEdit() {
+  const acc = S.access?.creator ? { lock: !!S.lock, pinOn: !!S.pin, pin: S.pin || '', co: clone(S.co || []), coRm: [] } : null;
+  open({ type: 'ev', mode: 'edit', form: true, f: { lists: [], icon: S.icon, cats: S.cats.map((c) => ({ ...c })), hh: clone(S.households), acc } });
+}
+// Can this device change the event's details? Old events (and old servers) let everyone.
+const canEdit = () => !!S && S.access?.edit !== false;
+// "Who can edit this event?": shown when setting up, and in Edit event for the planner who made it.
+function accessHTML() {
+  const a = view.f.acc, edit = view.mode === 'edit';
+  const radio = (v, l, d) => `<button type="button" class="opt" data-lock="${v ? 1 : 0}" aria-pressed="${a.lock === v}"><span class="radio"></span><span><b>${l}</b><br><small>${d}</small></span></button>`;
+  const co = a.co.filter((c) => !a.coRm.includes(c.id));
+  return radio(false, 'Anyone invited', 'Guests can change the details, food and guest list.') +
+    radio(true, 'Only me', 'Guests can still RSVP and say what they’re bringing.') +
+    (a.lock ? `<button type="button" class="opt chk" data-copin aria-pressed="${a.pinOn}"><span class="box">${a.pinOn ? '✓' : ''}</span><span><b>Allow co-planners</b><br><small>Other planners can help run this event if you give them a PIN.</small></span></button>
+      ${a.pinOn ? `<label class="f" for="coPin" style="margin-top:8px">Co-planner PIN<input id="coPin" value="${esc(a.pin)}" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off" placeholder="4 to 8 digits"></label>
+      <p class="sub" style="margin:0">Give this PIN only to the planners you want. On the event page they tap <b>Co-planner</b> and enter it.</p>
+      ${edit ? `<div class="lbl" style="margin-top:12px">Co-planners</div>${co.length ? co.map((c) => `<div class="dev"><span>${esc(c.name)}</span><button type="button" class="danger" data-corm="${esc(c.id)}">Remove</button></div>`).join('') : '<p class="sub" style="margin:0">No one yet.</p>'}` : ''}` : ''}` : '');
+}
+function redrawAccess() { const el = $('accRows'); if (el) el.innerHTML = accessHTML(); }
+// Changes to who can edit. The PIN and co-planner changes are kept out of the group message.
+function accessOps(a) {
+  const ops = [], parts = [], pin = a.lock && a.pinOn ? a.pin.trim() : '';
+  if (a.lock !== !!S.lock || pin !== (S.pin || '')) ops.push({ op: 'event.access', lock: a.lock, pin });
+  if (a.lock !== !!S.lock) parts.push(a.lock ? 'made it so only the event’s planners can change the event' : 'made it so anyone invited can change the event');
+  a.coRm.forEach((pid) => ops.push({ op: 'co.remove', pid }));
+  return { ops, parts };
+}
+function accessCheck(a) {
+  if (a && a.lock && a.pinOn && !/^\d{4,8}$/.test(a.pin.trim())) return 'The co-planner PIN must be 4 to 8 digits.';
+  return '';
+}
 // The event's own guests, editable inside Edit event.
 function guestRowsHTML() {
   const hh = view.f.hh;
@@ -597,9 +637,11 @@ function evDirty() {
   if (view.mode === 'tpl') { const o = tpls().find((x) => x.id === f.tplEditId); return !o || JSON.stringify(tplFromForm()) !== JSON.stringify({ ...o, id: f.tplEditId }); }
   if (f.lists.length && !f.tpl && !(f.fromList && f.lists.length === 1 && f.lists[0] === f.fromList)) return true;
   if (view.mode === 'setup' && f.tpl) { const c = tplChanges(); return !!(c && (c.date || c.L.length)); }
+  if (view.mode === 'setup' && f.acc?.lock) return true;
   if (view.mode === 'setup') return ['eTitle', 'eDate', 'eTime', 'ePlace', 'eDet'].some((id) => $(id)?.value.trim());
   const O = S.event, cur = { title: $('eTitle').value.trim(), date: $('eDate').value, time: $('eTime').value, place: $('ePlace').value.trim(), host: $('eHost').value.trim(), details: $('eDet').value.trim() };
   if (f.hh && guestChanges(S.households, f.hh).ops.length) return true;
+  if (f.acc && accessOps(f.acc).ops.length) return true;
   return Object.keys(cur).some((k) => cur[k] !== (O[k] || '')) || f.icon !== S.icon || JSON.stringify(f.cats.map((c) => [c.id, c.name.trim(), c.target || 0])) !== JSON.stringify(S.cats.map((c) => [c.id, c.name, c.target || 0]));
 }
 async function saveEvent() {
@@ -610,6 +652,7 @@ async function saveEvent() {
   const cats = f.cats.map((c) => ({ ...c, name: c.name.trim() })).filter((c) => c.name);
   if (!cats.length) return err('Add at least one category for food.');
   const lower = cats.map((c) => c.name.toLowerCase()); if (new Set(lower).size !== lower.length) return err('Two categories have the same name.');
+  const accErr = accessCheck(f.acc); if (accErr) return err(accErr);
   busy = true;
   try {
     if (!edit) {
@@ -621,7 +664,7 @@ async function saveEvent() {
         if (hp) { hp.status = 'going'; me = hp.name; store.set('potluck-me', me); }
         else if (!households.length) { households.push({ id: uid(), note: '', people: [{ id: uid(), name: E.host, status: 'going', kid: false }] }); me = E.host; store.set('potluck-me', me); }
       }
-      const doc = await api('POST', '/api/events', { event: E, icon: f.icon, cats: cats.map(({ name, target }) => ({ name, target })), households, lists: f.lists, who: me });
+      const doc = await api('POST', '/api/events', { event: E, icon: f.icon, cats: cats.map(({ name, target }) => ({ name, target })), households, lists: f.lists, who: me, lock: !!f.acc?.lock, pin: f.acc?.lock && f.acc.pinOn ? f.acc.pin.trim() : '' });
       S = doc; EID = doc.id; remember(doc); loadErr = '';
       go(eventLink(doc.id));
       P = await api('GET', '/api/me').catch(() => P);
@@ -655,10 +698,12 @@ async function saveEvent() {
     if (f.hh.some((h) => h.people.some((p) => !p.name.trim()))) { busy = false; return err('Every guest needs a name.'); }
     const g = guestChanges(S.households, f.hh);
     parts.push(...g.parts);
-    if (!parts.length) { close(); return snack('No changes'); }
-    const ops = [{ op: 'event.set', fields: E, icon: f.icon, cats: cats.map((c) => (c.id ? c : { name: c.name, target: c.target })), lists: [...new Set([...(S.lists || []), ...f.lists])] }, ...g.ops];
-    await send(ops, `updated the event: ${parts.join('; ')}`);
-    close(); openShare(parts);
+    const a = f.acc ? accessOps(f.acc) : { ops: [], parts: [] };
+    parts.push(...a.parts);
+    if (!parts.length && !a.ops.length) { close(); return snack('No changes'); }
+    const ops = [{ op: 'event.set', fields: E, icon: f.icon, cats: cats.map((c) => (c.id ? c : { name: c.name, target: c.target })), lists: [...new Set([...(S.lists || []), ...f.lists])] }, ...g.ops, ...a.ops];
+    await send(ops, `updated the event: ${parts.join('; ') || 'changed the co-planner settings'}`);
+    close(); if (parts.length) openShare(parts); else snack('Saved');
   } catch (e) { err(e.message); } finally { busy = false; }
 }
 
@@ -894,7 +939,8 @@ document.addEventListener('click', async (e) => {
   if (ds.ok !== undefined) return view.type === 'ev' ? (view.mode === 'tpl' ? saveTplForm() : saveEvent()) : view.type === 'list' ? saveList() : view.type === 'tpl' ? saveTpl() : commitRsvp();
   if (ds.back !== undefined) return view.back ? open(view.back) : open({ ...rctx(), type: 'h' });
   if (t.id === 'menuBtn') return open({ type: 'menu' });
-  if (t.id === 'eventLogo') return S ? open({ type: 'icons' }) : null;
+  if (t.id === 'eventLogo') return S && canEdit() ? open({ type: 'icons' }) : null;
+  if (t.id === 'coBtn') return open({ type: 'copin' });
   if (t.id === 'waGo') { setTimeout(() => { if (view && view.type !== 'planner') close(); }, 400); return; }
   // Switch between events and the home screen without reloading the page.
   if (t.classList.contains('home-ev') && !view) {
@@ -919,6 +965,14 @@ document.addEventListener('click', async (e) => {
     const run = async () => { try { P = await api('POST', '/api/devices', { pid: ds.pid, did: ds.did, action: act }); if (view) redraw(); render(); snack(act === 'approve' ? 'Approved' : act === 'deny' ? 'Request turned down' : 'Device removed'); } catch (err) { snack(err.message); } };
     if (act === 'remove') return confirmBox(`Remove ${ds.dname}?`, 'That device won’t be able to use the planner any more. Opening the planner link there again will ask for your approval.', 'Remove', run);
     return run();
+  }
+  if (view?.type === 'copin' && t.id === 'cpGo') {
+    const pin = $('cpIn').value.trim();
+    if (!pin) { $('cpErr').textContent = 'Enter the PIN'; return; }
+    if (busy) return; busy = true;
+    try { S = await api('POST', `/api/events/${S.id}/coplan`, { pin }); remember(S); close(); render(); snack('You’re a co-planner of this event now'); P = await api('GET', '/api/me').catch(() => P); }
+    catch (err) { $('cpErr').textContent = err.message; } finally { busy = false; }
+    return;
   }
   if (view?.type === 'pname' && t.id === 'pnGo') {
     const name = $('pnIn').value.trim();
@@ -1048,6 +1102,11 @@ document.addEventListener('click', async (e) => {
     if (t.id === 'newListF') { captureEv(); return openList(null, view); }
     if (t.id === 'addCat') { f.cats.push({ id: null, name: '', target: 0 }); $('catRows').innerHTML = catRowsHTML(); document.querySelector('#catRows .cr:last-child input').focus(); return; }
     if (t.id === 'eSave') return saveEvent();
+    if (f.acc) {
+      if (ds.lock !== undefined) { f.acc.lock = ds.lock === '1'; redrawAccess(); return; }
+      if (ds.copin !== undefined) { f.acc.pinOn = !f.acc.pinOn; if (f.acc.pinOn && !f.acc.pin) f.acc.pin = String(Math.floor(1000 + Math.random() * 9000)); redrawAccess(); return; }
+      if (ds.corm) { f.acc.coRm.push(ds.corm); redrawAccess(); return; }
+    }
     if (f.hh) {
       const ix = (v) => v.split(':').map(Number);
       if (ds.ghrm !== undefined) { f.hh.splice(+ds.ghrm, 1); return redrawGuests(); }
@@ -1108,6 +1167,7 @@ document.addEventListener('input', (e) => {
     if (x.dataset.lpname) { const [a, b] = x.dataset.lpname.split(':').map(Number); view.draft.households[a][b].name = x.value; }
   }
   if (x.dataset.catname !== undefined && view?.f) view.f.cats[+x.dataset.catname].name = x.value;
+  if (view?.type === 'ev' && x.id === 'coPin') { view.f.acc.pin = x.value.replace(/\D/g, ''); if (x.value !== view.f.acc.pin) x.value = view.f.acc.pin; return; }
   if (view?.type === 'ev' && x.dataset.gpname) { const [a, b] = x.dataset.gpname.split(':').map(Number); view.f.hh[a].people[b].name = x.value; return; }
   if (view?.type === 'ev') { if (x.id === 'tplNewName') view.f.tplNewName = x.value; else updTpl(); }
   if (x.id === 'msg') { fit(); $('waGo').href = waLink(x.value); }

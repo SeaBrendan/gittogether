@@ -115,6 +115,25 @@ function vTpls(tpls) {
 }
 
 // ---------- event changes ----------
+const PIN_RE = /^\d{4,8}$/;
+function vPin(v) {
+  const pin = typeof v === 'string' || typeof v === 'number' ? String(v).trim() : '';
+  if (pin && !PIN_RE.test(pin)) bad('The co-planner PIN must be 4 to 8 digits.');
+  return pin;
+}
+// What this requester may do with an event.
+export function eventAccess(doc, pid) {
+  const creator = !!pid && doc.by === pid, co = !!pid && (doc.co || []).some((c) => c.id === pid);
+  return { creator, co, edit: !doc.lock || creator || co };
+}
+// The event as one requester sees it: the PIN and co-planner list only go to the planner who made it.
+export function eventView(doc, pid) {
+  const { pin, pinTry, co, ...rest } = doc;
+  const access = eventAccess(doc, pid);
+  return { ...rest, lock: !!doc.lock, coOn: !!(doc.lock && pin), access, ...(access.creator ? { pin: pin || '', co: co || [] } : {}) };
+}
+const ONLY_PLANNERS = 'Only the event’s planners can change the event.';
+
 export function applyOps(doc, ops) {
   if (!Array.isArray(ops) || !ops.length) bad('No changes');
   if (ops.length > LIMITS.ops) bad('Too many changes at once');
@@ -190,6 +209,16 @@ export function applyOps(doc, ops) {
       case 'dish.remove':
         doc.dishes = doc.dishes.filter((x) => x.id !== o.id);
         break;
+      case 'event.access': {
+        // Who can edit: everyone with the link, or only the planner who made it plus co-planners.
+        doc.lock = !!o.lock;
+        if (o.pin !== undefined) doc.pin = vPin(o.pin);
+        if (doc.lock && doc.pin === undefined) doc.pin = '';
+        break;
+      }
+      case 'co.remove':
+        doc.co = (doc.co || []).filter((c) => c.id !== o.pid);
+        break;
       case 'event.set': {
         if (o.fields) doc.event = vEvent({ ...doc.event, ...o.fields });
         if (o.icon) doc.icon = vIcon(o.icon);
@@ -252,6 +281,11 @@ const MAX_DEVICES = 12, MAX_PENDING = 5;
 const devLabel = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 60) : '') || 'A device';
 const plannerOffMsg = 'This planner has been turned off. Ask the organiser if you need it back.';
 
+// The planner behind this request, or null for a guest (or a device that isn't approved).
+async function optPlanner(req, store) {
+  if (!req.headers.get('x-planner-key')) return null;
+  try { return await loadPlanner(req, store); } catch { return null; }
+}
 async function loadPlanner(req, store, { owner = false } = {}) {
   const key = req.headers.get('x-planner-key');
   if (!key) throw new HttpError(401, 'You need a planner for this. Ask the organiser for a planner link.');
@@ -487,12 +521,13 @@ async function routeApi(req, env, store, path) {
       lists: (Array.isArray(b.lists) ? b.lists : []).filter((x) => typeof x === 'string' && ID_RE.test(x)).slice(0, 20),
       households, dishes: [],
       history: [{ t: Date.now(), who: text(b.who, LIMITS.name, 'Name') || p.name, text: 'set up the event' }],
+      lock: !!b.lock, pin: b.lock ? vPin(b.pin) : '', co: [],
     };
     if (!(await store.cas(K.event(doc.id), null, JSON.stringify(doc), eventTtl(doc)))) throw new HttpError(409, 'Please try again');
     await update(store, K.planner(p.id), (d) => {
       d.events = [{ id: doc.id, title: doc.event.title, date: doc.event.date }, ...d.events].slice(0, LIMITS.events);
     }).catch(() => {});
-    return json(doc, 201);
+    return json(eventView(doc, p.id), 201);
   }
   // A planner opened this event: keep it in their "Your events" on all their devices (co-planning).
   if ((r = m(/^\/api\/me\/events\/([A-Za-z0-9_-]+)$/)) && req.method === 'PUT') {
@@ -512,15 +547,20 @@ async function routeApi(req, env, store, path) {
   if ((r = m(/^\/api\/events\/([A-Za-z0-9_-]+)$/)) && req.method === 'GET') {
     const raw = await store.get(K.event(r[1]));
     if (!raw) throw new HttpError(404, 'We couldn’t find that event. The link may be incomplete, or the event has ended and been tidied away.');
-    return new Response(raw, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+    const p = await optPlanner(req, store);
+    return json(eventView(JSON.parse(raw), p?.id));
   }
   if ((r = m(/^\/api\/events\/([A-Za-z0-9_-]+)\/ops$/)) && req.method === 'POST') {
     const b = await body(req);
     const who = text(b.who, LIMITS.name, 'Name') || 'Someone';
     const line = text(b.text, LIMITS.history, 'Summary');
     let before;
+    const p = await optPlanner(req, store);
     const { doc } = await update(store, K.event(r[1]), (d) => {
       before = { title: d.event.title, date: d.event.date };
+      const acc = eventAccess(d, p?.id), ops = Array.isArray(b.ops) ? b.ops : [];
+      if (!acc.edit && ops.some((o) => o?.op === 'event.set')) throw new HttpError(403, ONLY_PLANNERS);
+      if (!acc.creator && ops.some((o) => o?.op === 'event.access' || o?.op === 'co.remove')) throw new HttpError(403, 'Only the planner who made this event can change who edits it.');
       applyOps(d, b.ops);
       d.v = (d.v || 0) + 1;
       if (line) d.history = [...d.history, { t: Date.now(), who, text: line }].slice(-200);
@@ -533,7 +573,33 @@ async function routeApi(req, env, store, path) {
         }).catch(() => {});
       }
     }
-    return json(doc);
+    return json(eventView(doc, p?.id));
+  }
+  // A planner becomes a co-planner of a locked event with the PIN its creator gave them.
+  if ((r = m(/^\/api\/events\/([A-Za-z0-9_-]+)\/coplan$/)) && req.method === 'POST') {
+    const p = await loadPlanner(req, store);
+    const b = await body(req);
+    const pin = typeof b.pin === 'string' ? b.pin.trim() : '';
+    const { doc, result } = await update(store, K.event(r[1]), (d) => {
+      if (eventAccess(d, p.id).creator || eventAccess(d, p.id).co) return 'ok';
+      if (!d.lock || !d.pin) throw new HttpError(409, 'This event doesn’t have co-planners turned on.');
+      const t = d.pinTry || { n: 0, until: 0 };
+      if (t.until > Date.now()) throw new HttpError(429, 'Too many wrong PINs. Try again in 15 minutes.');
+      if (pin !== d.pin) {
+        t.n += 1; if (t.n >= 5) { t.n = 0; t.until = Date.now() + 15 * 60e3; }
+        d.pinTry = t; return 'wrong';
+      }
+      d.pinTry = { n: 0, until: 0 };
+      d.co = [...(d.co || []), { id: p.id, name: p.name }].slice(-20);
+      d.planners = [...new Set([...(d.planners || []), p.id])].slice(-50);
+      d.history = [...d.history, { t: Date.now(), who: p.name, text: 'became a co-planner' }].slice(-200);
+      return 'ok';
+    }, eventTtl);
+    if (result === 'wrong') throw new HttpError(403, 'That PIN isn’t right.');
+    await update(store, K.planner(p.id), (d) => {
+      if (!d.events.some((x) => x.id === doc.id)) d.events = [{ id: doc.id, title: doc.event.title, date: doc.event.date }, ...d.events].slice(0, LIMITS.events);
+    }).catch(() => {});
+    return json(eventView(doc, p.id));
   }
   throw new HttpError(404, 'Not found');
 }
