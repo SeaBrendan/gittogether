@@ -7,7 +7,7 @@ A phone-first web app for planning family get-togethers from WhatsApp:
 - **Open editing with no sign-in:** anyone with an event link can update any RSVP. Saves merge, so two people editing at once don't overwrite each other.
 - **Tell the group:** after every save, a ready-written WhatsApp update lists what changed and links back to the event.
 - **Planners:** you (the owner) and anyone you give a planner to can create events, guest lists and saved (repeatable) events.
-- **Controlled hand-outs:** only you can create setup links. Each works once, and you can turn any planner off.
+- **Controlled hand-outs:** only you can give someone a planner. Each person gets their own planner link; their first device works straight away, and every other device or browser waits for your approval. You can remove devices or turn a planner off.
 
 ```
  phone (web page) ──►  Cloudflare Worker  ──►  Cloudflare D1
@@ -15,7 +15,7 @@ A phone-first web app for planning family get-togethers from WhatsApp:
                          checks every request)
 ```
 
-The page never sees the database key. The Worker enforces the rules: owner-only setup links that work once, planners that can be turned off, and merge-only saves. It also serves the page and adds a proper WhatsApp preview (event name, date, place, headcount) to event links.
+The page never sees the database key. The Worker enforces the rules: owner-only planner links, your approval for each extra device, planners that can be turned off, and merge-only saves. It also serves the page and adds a proper WhatsApp preview (event name, date, place, headcount) to event links.
 
 ## Setting it up
 
@@ -25,7 +25,7 @@ Everything runs on **Cloudflare** (free plan): the Worker serves the page and ke
 2. **Cloudflare D1:** in the Cloudflare dashboard, go to **Storage & Databases → D1 SQL Database → Create**. Name it `gittogether` and create it. Copy its **Database ID** into `worker/wrangler.toml` (replace `PASTE-YOUR-D1-DATABASE-ID-HERE`). The table is created automatically on first use.
 3. **Cloudflare Worker:** go to **Workers & Pages → Create → Import a repository**. Connect GitHub and pick the repository. Set the **root directory** to `worker` and the **deploy command** to `npx wrangler deploy`.
 4. **Owner code:** open the Worker's **Settings → Variables and Secrets**. Add a **Secret** named `OWNER_SETUP_CODE` whose value is a long random phrase only you know.
-5. **Become the owner:** on your phone, in your normal browser, open `https://<your worker address>/?start=<your OWNER_SETUP_CODE>`. Enter your name, then bookmark the page or add it to your home screen. Your planner lives in that browser. To use it in an iPhone Home Screen app or on a new phone, tap **Use on another phone or app** and open the one-time link there (in the Home Screen app, tap **Moving your planner here?** and paste it). The old copy stops working. **Lost your planner?** (lost phone, cleared data, deleted Home Screen app): open the same `?start=` link again and your owner planner, with everything in it, comes back to that browser; every other copy stops working. So keep `OWNER_SETUP_CODE` secret; you can change it any time under the Worker's **Settings → Variables and Secrets**.
+5. **Become the owner:** on your phone, open `https://<your worker address>/?start=<your OWNER_SETUP_CODE>`. Enter your name, then bookmark the page or add it to your Home Screen. This is **your link**: open it on any of your devices (iPad, computer, Home Screen app) and it works straight away. Don't give it out. If it ever leaks, change `OWNER_SETUP_CODE` under the Worker's **Settings → Variables and Secrets** and remove any devices you don't recognise in **Share the planner → Your devices**. In a Home Screen app, tap **Have a planner link? Paste it here** and paste your link.
 
 Prefer the command line? From `worker/`, run `npx wrangler login`, `npx wrangler d1 create gittogether` (paste the ID it prints into `wrangler.toml`), `npx wrangler secret put OWNER_SETUP_CODE` and `npx wrangler deploy`.
 
@@ -34,8 +34,8 @@ Upstash still works instead of D1: remove the `[[d1_databases]]` block from `wra
 ## How it behaves
 
 - **Event links** (`…/?e=AbC123…`) are random and unguessable. Anyone with the link can view the event and update RSVPs, dishes and event details. There's no sign-in, and names are whatever people tap or type.
-- **Planners** can create events, guest lists and saved events. Only the owner can create setup links. A turned-off planner can't create anything, but its events keep working.
-- **Setup links** work once, expire after 30 days if unused, and can be cancelled from **Share the planner**.
+- **Planners** can create events, guest lists and saved events. Only the owner can give out planner links and approve devices. A turned-off planner can't create anything, but its events keep working.
+- **Planner links** are personal and reusable. The first device is set up straight away; any other device or browser shows up on your Home under **Waiting for your approval**. Remove devices or show someone's link again in **Share the planner**.
 - **Data:** events are deleted automatically about six months after their date. Guest lists and saved events stay until deleted.
 - **Updates:** the page checks for changes every 15 seconds and whenever you come back to it.
 

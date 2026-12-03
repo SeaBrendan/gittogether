@@ -24,23 +24,26 @@ async function owner() {
   return r.data.key;
 }
 
-test('owner first-run code works once', async () => {
+const join = (code, device = 'iPhone · Safari') => call('POST', '/api/join', { code, device });
+async function approve(ownerKey, pid, did) { return call('POST', '/api/devices', { pid, did, action: 'approve' }, ownerKey); }
+
+test('owner code: first run makes the owner; opening it again adds another owner device', async () => {
   const key = await owner();
   const me = await call('GET', '/api/me', null, key);
   assert.equal(me.data.role, 'owner');
   assert.equal(me.data.name, 'Brendan');
-  // Using the owner code again recovers the same owner planner here; the old copy stops working.
   await call('PUT', '/api/me/lists', { lists: [{ id: 'l1', name: 'Family', households: [[{ name: 'Brendan' }]] }] }, key);
-  const again = await call('POST', '/api/redeem', { code: 'owner-first-run-code', name: 'Someone else' });
-  assert.equal(again.status, 200);
-  assert.equal(again.data.planner.name, 'Brendan');
-  assert.equal(again.data.planner.lists[0].name, 'Family');
-  assert.equal((await call('GET', '/api/me', null, key)).status, 401, 'lost phone no longer works');
-  assert.equal((await call('GET', '/api/me', null, again.data.key)).status, 200);
+  const ipad = await call('POST', '/api/redeem', { code: 'owner-first-run-code', name: 'Someone else', device: 'iPad · Safari' });
+  assert.equal(ipad.status, 200);
+  assert.equal(ipad.data.planner.name, 'Brendan');
+  assert.equal(ipad.data.planner.lists[0].name, 'Family');
+  assert.equal(ipad.data.planner.devices.length, 2);
+  assert.equal((await call('GET', '/api/me', null, key)).status, 200, 'phone still works');
+  assert.equal((await call('GET', '/api/me', null, ipad.data.key)).status, 200, 'iPad works too');
   assert.equal((await call('POST', '/api/redeem', { code: 'wrong-code' })).status, 410);
 });
 
-test('only the owner can create setup links; each works once; copies lists and saved events', async () => {
+test('personal planner link: first device works, later devices wait for the owner', async () => {
   const ok = await owner();
   const lists = [{ id: 'l1', name: 'My family', households: [[{ name: 'Brendan' }, { name: 'Liam', kid: true }], [{ name: 'Siobhan' }]] },
     { id: 'l2', name: 'Work friends', households: [[{ name: 'Pat' }]] }];
@@ -48,45 +51,86 @@ test('only the owner can create setup links; each works once; copies lists and s
   const tpls = [{ id: 't1', name: 'Christmas Eve', icon: 'christmas', event: { title: 'Christmas Eve potluck', time: '17:00', place: 'Home' }, cats: CATS, lists: ['l1'] }];
   assert.equal((await call('PUT', '/api/me/tpls', { tpls }, ok)).status, 200);
 
-  const inv = await call('POST', '/api/invites', { name: 'Aunt Mary', lists: [], tpls: ['t1'] }, ok);
+  const inv = await call('POST', '/api/invites', { name: 'Aunt Mary', contact: 'mary@example.com', lists: [], tpls: ['t1'] }, ok);
   assert.equal(inv.status, 200);
-  assert.equal(inv.data.planner.shared[0].status, 'invited');
-  assert.ok(!('codeHash' in inv.data.planner.shared[0]), 'never expose the code hash');
+  const sh = inv.data.planner.shared[0];
+  assert.equal(sh.name, 'Aunt Mary'); assert.equal(sh.contact, 'mary@example.com'); assert.equal(sh.link, inv.data.code);
+  assert.equal(sh.devices.length, 0);
 
-  const red = await call('POST', '/api/redeem', { code: inv.data.code });
-  assert.equal(red.status, 200);
-  const mary = red.data.key;
-  assert.equal(red.data.planner.role, 'member');
-  assert.equal(red.data.planner.name, 'Aunt Mary');
-  assert.deepEqual(red.data.planner.lists.map((l) => l.id), ['l1'], 'saved event brings its guest list; unselected list not copied');
-  assert.equal(red.data.planner.tpls[0].name, 'Christmas Eve');
+  const first = await join(inv.data.code);
+  assert.equal(first.status, 200);
+  assert.equal(first.data.status, 'active');
+  const mary = first.data.key;
+  assert.equal(first.data.planner.role, 'member');
+  assert.deepEqual(first.data.planner.lists.map((l) => l.id), ['l1'], 'saved event brings its guest list; unselected list not copied');
+  assert.equal(first.data.planner.tpls[0].name, 'Christmas Eve');
+  assert.ok(!JSON.stringify(first.data).includes('keyHash'), 'never expose key hashes');
 
-  assert.equal((await call('POST', '/api/redeem', { code: inv.data.code })).status, 410, 'forwarded link no longer works');
-  assert.equal((await call('POST', '/api/invites', { name: 'X' }, mary)).status, 403, 'members cannot create setup links');
+  // A second device (or a forwarded link) waits for approval.
+  const second = await join(inv.data.code, 'iPad · Safari');
+  assert.equal(second.data.status, 'pending');
+  assert.equal(second.data.ownerName, 'Brendan');
+  const wait = await call('GET', '/api/me', null, second.data.key);
+  assert.equal(wait.status, 403); assert.equal(wait.data.pending, true);
+  assert.equal((await call('POST', '/api/events', { event: { title: 'x' }, cats: CATS }, second.data.key)).status, 403);
 
+  const ownerMe = (await call('GET', '/api/me', null, ok)).data;
+  const req = ownerMe.shared[0].pending[0];
+  assert.equal(req.label, 'iPad · Safari');
+  assert.equal((await call('POST', '/api/devices', { pid: ownerMe.shared[0].plannerId, did: req.id, action: 'approve' }, mary)).status, 403, 'members cannot approve');
+  const ap = await approve(ok, ownerMe.shared[0].plannerId, req.id);
+  assert.equal(ap.status, 200);
+  assert.equal(ap.data.shared[0].devices.length, 2);
+  assert.equal((await call('GET', '/api/me', null, second.data.key)).status, 200, 'approved device works');
+
+  // Deny and remove.
+  const third = await join(inv.data.code, 'Android · Chrome');
+  const den = await call('POST', '/api/devices', { pid: ownerMe.shared[0].plannerId, did: (await call('GET', '/api/me', null, ok)).data.shared[0].pending[0].id, action: 'deny' }, ok);
+  assert.equal(den.status, 200);
+  assert.equal((await call('GET', '/api/me', null, third.data.key)).status, 401, 'denied device is out');
+  const ipadId = den.data.shared[0].devices[1].id;
+  await call('POST', '/api/devices', { pid: ownerMe.shared[0].plannerId, did: ipadId, action: 'remove' }, ok);
+  assert.equal((await call('GET', '/api/me', null, second.data.key)).status, 401, 'removed device is out');
+  assert.equal((await call('GET', '/api/me', null, mary)).status, 200, 'other devices keep working');
+
+  assert.equal((await call('POST', '/api/invites', { name: 'X' }, mary)).status, 403, 'members cannot share planners');
   // Copies: Mary editing her list does not change the owner's.
   await call('PUT', '/api/me/lists', { lists: [{ id: 'l1', name: 'Mary’s family', households: [[{ name: 'Mary' }]] }] }, mary);
-  const ownerMe = await call('GET', '/api/me', null, ok);
-  assert.equal(ownerMe.data.lists[0].name, 'My family');
-  assert.equal(ownerMe.data.shared[0].status, 'active');
+  assert.equal((await call('GET', '/api/me', null, ok)).data.lists[0].name, 'My family');
+  assert.equal((await join('nonsense')).status, 410);
 });
 
-test('owner can turn a planner off and on, and cancel unused links', async () => {
+test('owner approves their own new device from an existing one; cannot remove the device in use', async () => {
+  const ok = await owner();
+  const me = (await call('GET', '/api/me', null, ok)).data;
+  assert.equal((await call('POST', '/api/devices', { pid: me.id, did: me.thisDevice, action: 'remove' }, ok)).status, 400);
+});
+
+test('owner can turn a planner off and on; pending requests are capped', async () => {
   const ok = await owner();
   const inv = await call('POST', '/api/invites', { name: 'Dara' }, ok);
-  const dara = (await call('POST', '/api/redeem', { code: inv.data.code })).data.key;
+  const dara = (await join(inv.data.code)).data.key;
   const sid = inv.data.planner.shared[0].id;
-
-  assert.equal((await call('POST', `/api/shared/${sid}`, { action: 'off' }, ok)).data.shared[0].status, 'off');
-  const blocked = await call('POST', '/api/events', { event: { title: 'Party' }, cats: CATS }, dara);
-  assert.equal(blocked.status, 403);
+  assert.equal((await call('POST', `/api/shared/${sid}`, { action: 'off' }, ok)).data.shared[0].on, false);
+  assert.equal((await call('POST', '/api/events', { event: { title: 'Party' }, cats: CATS }, dara)).status, 403);
+  assert.equal((await join(inv.data.code)).status, 403, 'a turned-off planner takes no new devices');
   await call('POST', `/api/shared/${sid}`, { action: 'on' }, ok);
   assert.equal((await call('POST', '/api/events', { event: { title: 'Party' }, cats: CATS }, dara)).status, 201);
+  for (let i = 0; i < 8; i++) await join(inv.data.code, 'Spam ' + i);
+  assert.equal((await call('GET', '/api/me', null, ok)).data.shared[0].pending.length, 5);
+  const c = await call('POST', `/api/shared/${sid}`, { action: 'contact', contact: '+1 555 0100' }, ok);
+  assert.equal(c.data.shared[0].contact, '+1 555 0100');
+});
 
-  const inv2 = await call('POST', '/api/invites', { name: 'Unused' }, ok);
-  const sid2 = inv2.data.planner.shared[0].id;
-  await call('POST', `/api/shared/${sid2}`, { action: 'cancel' }, ok);
-  assert.equal((await call('POST', '/api/redeem', { code: inv2.data.code })).status, 410);
+test('planners from before devices existed keep working and become a first device', async () => {
+  const ok = await owner();
+  const pid = globalThis.__potluckMemory.get('pl:owner');
+  const d = JSON.parse(globalThis.__potluckMemory.get('pl:p:' + pid));
+  d.keyHash = d.devices[0].keyHash; delete d.devices; delete d.pending;
+  globalThis.__potluckMemory.set('pl:p:' + pid, JSON.stringify(d));
+  const me = await call('GET', '/api/me', null, ok);
+  assert.equal(me.status, 200);
+  assert.equal(me.data.devices.length, 1);
 });
 
 test('creating events needs a planner; anyone with the link can view and RSVP', async () => {
@@ -177,63 +221,12 @@ test('event edits update the creator’s event list; CORS only for the allowed o
   assert.equal(other.headers.get('access-control-allow-origin'), null);
 });
 
-test('setup links can include chosen past events in the new planner\u2019s event list', async () => {
+test('planner links can include chosen past events in the new planner’s event list', async () => {
   const ok = await owner();
-  const a = await call('POST', '/api/events', { event: { title: 'Easter lunch', date: '2026-04-05' }, cats: CATS }, ok);
-  const b = await call('POST', '/api/events', { event: { title: 'Summer BBQ', date: '2026-07-18' }, cats: CATS }, ok);
+  const a = await call('POST', '/api/events', { event: { title: 'Summer BBQ', date: '2026-07-04' }, cats: CATS }, ok);
+  const b = await call('POST', '/api/events', { event: { title: 'Christmas Eve', date: '2026-12-24' }, cats: CATS }, ok);
+  assert.equal(a.status, 201);
   const inv = await call('POST', '/api/invites', { name: 'Siobhan', lists: [], tpls: [], events: [b.data.id, 'not-mine'] }, ok);
-  const red = await call('POST', '/api/redeem', { code: inv.data.code });
-  assert.deepEqual(red.data.planner.events.map((e) => e.title), ['Summer BBQ']);
-  assert.notEqual(a.data.id, b.data.id);
-});
-
-test('move link: works once, moves the planner, old copy stops working', async () => {
-  const ok = await owner();
-  assert.equal((await call('POST', '/api/me/move', null)).status, 401, 'needs a planner');
-  const mv = await call('POST', '/api/me/move', null, ok);
-  assert.equal(mv.status, 200);
-  const moved = await call('POST', '/api/move', { code: mv.data.code });
-  assert.equal(moved.status, 200);
-  assert.equal(moved.data.planner.role, 'owner');
-  assert.equal(moved.data.planner.name, 'Brendan');
-  assert.notEqual(moved.data.key, ok);
-  assert.equal((await call('GET', '/api/me', null, moved.data.key)).status, 200, 'new copy works');
-  assert.equal((await call('GET', '/api/me', null, ok)).status, 401, 'old copy stops working');
-  assert.equal((await call('POST', '/api/move', { code: mv.data.code })).status, 410, 'move link works once');
-  assert.equal((await call('POST', '/api/move', { code: 'nonsense' })).status, 410);
-});
-
-test('a turned-off manager cannot move their planner', async () => {
-  const ok = await owner();
-  const inv = await call('POST', '/api/invites', { name: 'Aunt Mary' }, ok);
-  const mary = (await call('POST', '/api/redeem', { code: inv.data.code })).data.key;
-  const mv = await call('POST', '/api/me/move', null, mary);
-  assert.equal(mv.status, 200);
-  const sid = inv.data.planner.shared[0].id;
-  assert.equal((await call('POST', `/api/shared/${sid}`, { action: 'off' }, ok)).status, 200);
-  assert.equal((await call('POST', '/api/move', { code: mv.data.code })).status, 403);
-  assert.equal((await call('POST', '/api/me/move', null, mary)).status, 403);
-});
-
-test('a new move link cancels the earlier one, so a planner can never end up in two places', async () => {
-  const ok = await owner();
-  const first = (await call('POST', '/api/me/move', null, ok)).data.code;
-  const second = (await call('POST', '/api/me/move', null, ok)).data.code;
-  assert.equal((await call('POST', '/api/move', { code: first })).status, 410, 'earlier link cancelled');
-  const moved = await call('POST', '/api/move', { code: second });
-  assert.equal(moved.status, 200);
-  assert.equal((await call('GET', '/api/me', null, ok)).status, 401);
-  assert.equal((await call('GET', '/api/me', null, moved.data.key)).status, 200);
-  assert.ok(!('moveHash' in moved.data.planner));
-});
-
-test('owner recovery also cuts off planners made before keys were tracked', async () => {
-  const key = await owner();
-  const pid = globalThis.__potluckMemory.get('pl:owner');
-  const d = JSON.parse(globalThis.__potluckMemory.get('pl:p:' + pid)); delete d.keyHash;
-  globalThis.__potluckMemory.set('pl:p:' + pid, JSON.stringify(d));  // as stored by the first release
-  assert.equal((await call('GET', '/api/me', null, key)).status, 200);
-  const again = await call('POST', '/api/redeem', { code: 'owner-first-run-code' });
-  assert.equal(again.status, 200);
-  assert.equal((await call('GET', '/api/me', null, key)).status, 401);
+  const red = await join(inv.data.code);
+  assert.deepEqual(red.data.planner.events.map((e) => e.id), [b.data.id]);
 });

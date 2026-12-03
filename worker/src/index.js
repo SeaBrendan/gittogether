@@ -17,7 +17,7 @@ export const ICONS = ['potluck', 'christmas', 'thanksgiving', 'birthday', 'bbq',
 const ID_RE = /^[A-Za-z0-9_-]{1,40}$/;
 
 export class HttpError extends Error {
-  constructor(status, message) { super(message); this.status = status; }
+  constructor(status, message, extra) { super(message); this.status = status; this.extra = extra; }
 }
 const bad = (message) => { throw new HttpError(400, message); };
 
@@ -235,59 +235,97 @@ async function update(store, key, fn, ttl = 0) {
   throw new HttpError(409, 'Lots of people are saving right now. Please try again.');
 }
 
-const MOVE_TTL = DAY;
-
 // ---------- planners ----------
+// A planner (the owner, or a family member the owner shared it with) can be used on several devices.
+// Each device keeps its own random key. The planner lists its approved devices and the ones waiting
+// for the owner's OK. A planner's personal link is reusable, but only its first device is approved
+// without asking; every later device or browser waits for the owner.
 const K = {
   owner: 'pl:owner',
   plannerKey: (hash) => `pl:pk:${hash}`,
   planner: (pid) => `pl:p:${pid}`,
-  invite: (hash) => `pl:inv:${hash}`,
-  move: (hash) => `pl:mv:${hash}`,
+  link: (hash) => `pl:ln:${hash}`,
   event: (eid) => `pl:e:${eid}`,
 };
+const MAX_DEVICES = 12, MAX_PENDING = 5;
+const devLabel = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 60) : '') || 'A device';
+const plannerOffMsg = 'This planner has been turned off. Ask the organiser if you need it back.';
 
 async function loadPlanner(req, store, { owner = false } = {}) {
   const key = req.headers.get('x-planner-key');
-  if (!key) throw new HttpError(401, 'You need a planner for this. Ask the organiser for a setup link.');
+  if (!key) throw new HttpError(401, 'You need a planner for this. Ask the organiser for a planner link.');
   const hash = await sha256(key);
   const pid = await store.get(K.plannerKey(hash));
   const raw = pid && (await store.get(K.planner(pid)));
-  const p = raw && JSON.parse(raw);
-  // keyHash is the one browser that currently holds this planner; any older copy is refused.
-  if (!p || (p.keyHash && p.keyHash !== hash)) throw new HttpError(401, 'This planner isn’t recognised here any more. It may have been moved to another phone or app.');
-  if (!p.on) throw new HttpError(403, 'This planner has been turned off. Ask the organiser if you need it back.');
+  let p = raw && JSON.parse(raw);
+  if (p && !p.devices) {
+    // Planners made before devices existed: the browser that holds the key becomes the first device.
+    if (p.keyHash && p.keyHash !== hash) p = null;
+    else ({ doc: p } = await update(store, K.planner(pid), (d) => {
+      if (!d.devices) { d.devices = [{ id: 'd' + rand(6), keyHash: hash, label: 'First device', added: today() }]; d.pending = []; delete d.keyHash; delete d.moveHash; }
+    }));
+  }
+  if (!p) throw new HttpError(401, 'This device isn’t set up for a planner any more. Open your planner link again.');
+  if (!p.on) throw new HttpError(403, plannerOffMsg);
+  if (!p.devices.some((d) => d.keyHash === hash)) {
+    const owner = p.role === 'owner' ? null : JSON.parse((await store.get(K.planner(await store.get(K.owner)))) || '{}');
+    if (p.pending.some((d) => d.keyHash === hash)) throw new HttpError(403, 'Waiting for approval', { pending: true, name: p.name, ownerName: p.role === 'owner' ? p.name : owner?.name || 'the organiser' });
+    throw new HttpError(401, 'This device was removed from the planner. Open your planner link again to ask for approval.');
+  }
   if (owner && p.role !== 'owner') throw new HttpError(403, 'Only the organiser can do that.');
+  p.thisDevice = p.devices.find((d) => d.keyHash === hash).id;
   return p;
 }
-function plannerView(p) {
-  const v = { id: p.id, name: p.name, role: p.role, lists: p.lists, tpls: p.tpls, events: p.events };
-  if (p.role === 'owner') v.shared = p.shared.map(({ codeHash, ...s }) => s);
+const devView = (d) => ({ id: d.id, label: d.label, added: d.added, at: d.at });
+function plannerView(p, members = []) {
+  const v = { id: p.id, name: p.name, role: p.role, lists: p.lists, tpls: p.tpls, events: p.events,
+    devices: (p.devices || []).map(devView), pending: (p.pending || []).map(devView), thisDevice: p.thisDevice };
+  if (p.role === 'owner') {
+    v.shared = p.shared.filter((s) => s.plannerId).map((s) => {
+      const m = members.find((x) => x.id === s.plannerId);
+      return { id: s.id, plannerId: s.plannerId, name: m?.name || s.name, contact: s.contact || '', link: s.link || '', created: s.created,
+        on: m ? m.on : false, devices: (m?.devices || []).map(devView), pending: (m?.pending || []).map(devView) };
+    });
+  }
   return v;
+}
+async function meView(store, p) {
+  if (p.role !== 'owner') return plannerView(p);
+  const members = [];
+  for (const s of p.shared) {
+    if (!s.plannerId) continue;
+    const raw = await store.get(K.planner(s.plannerId));
+    if (raw) members.push(JSON.parse(raw));
+  }
+  return plannerView(p, members);
+}
+
+// A new key for this browser. approved: added as a working device; otherwise it waits for the owner.
+async function addDevice(store, pid, label, approved) {
+  const key = rand(24), keyHash = await sha256(key);
+  let dropped = null, status = null;
+  const { doc } = await update(store, K.planner(pid), (d) => {
+    if (!d.on) throw new HttpError(403, plannerOffMsg);
+    const dev = { id: 'd' + rand(6), keyHash, label: devLabel(label), added: today(), at: Date.now() };
+    d.devices ||= []; d.pending ||= [];
+    if (approved || !d.devices.length) {
+      if (d.devices.length >= MAX_DEVICES) throw new HttpError(400, `A planner can be on at most ${MAX_DEVICES} devices. Remove one first.`);
+      d.devices.push(dev); status = 'active';
+    } else {
+      d.pending.push(dev); status = 'pending';
+      if (d.pending.length > MAX_PENDING) dropped = d.pending.shift().keyHash;
+    }
+  });
+  await store.set(K.plannerKey(keyHash), pid);
+  if (dropped) await store.del(K.plannerKey(dropped));
+  return { key, status, doc };
 }
 
 async function createPlanner(store, { role, name, lists = [], tpls = [], events = [] }) {
   const pid = 'p' + rand(9);
-  const key = rand(24);
-  const keyHash = await sha256(key);
-  const doc = { id: pid, role, name: name || (role === 'owner' ? 'Organiser' : 'Planner'), on: true, created: Date.now(), lists, tpls, events, shared: [], keyHash };
+  const doc = { id: pid, role, name: name || (role === 'owner' ? 'Organiser' : 'Planner'), on: true, created: Date.now(), lists, tpls, events, shared: [], devices: [], pending: [] };
   await store.set(K.planner(pid), JSON.stringify(doc));
-  await store.set(K.plannerKey(keyHash), pid);
-  return { key, doc };
-}
-
-// Give planner pid a fresh key for this browser; every other copy stops working.
-async function rekey(store, pid, check = () => true) {
-  const key = rand(24), keyHash = await sha256(key);
-  let old = null;
-  const { doc, result: ok } = await update(store, K.planner(pid), (d) => {
-    if (!check(d)) return false;
-    old = d.keyHash; d.keyHash = keyHash; delete d.moveHash; return true;
-  });
-  if (!ok) return null;
-  await store.set(K.plannerKey(keyHash), pid);
-  if (old) await store.del(K.plannerKey(old));
-  return { key, doc };
+  return doc;
 }
 
 // ---------- HTTP ----------
@@ -319,113 +357,110 @@ async function routeApi(req, env, store, path) {
   const m = (re) => path.match(re);
   let r;
 
-  // Set up a planner from a one-time setup link (or the owner's first-run code).
+  // The owner's first-run code. Opening it again adds this browser as another of the owner's devices.
   if (path === '/api/redeem' && req.method === 'POST') {
     const b = await body(req);
     const code = text(b.code, 200, 'Code', true);
     const name = text(b.name, LIMITS.name, 'Your name');
-    if (env.OWNER_SETUP_CODE && code === env.OWNER_SETUP_CODE) {
-      if (!(await store.setnx(K.owner, 'pending'))) {
-        // Already set up: recover the owner planner into this browser (lost phone, cleared data, new app).
-        const pid = await store.get(K.owner);
-        if (!pid || pid === 'pending') throw new HttpError(409, 'Setup is still finishing. Try again in a moment.');
-        const r = await rekey(store, pid);
-        return json({ key: r.key, planner: plannerView(r.doc), recovered: true });
-      }
-      const { key, doc } = await createPlanner(store, { role: 'owner', name });
-      await store.set(K.owner, doc.id);
-      return json({ key, planner: plannerView(doc) });
+    if (!env.OWNER_SETUP_CODE || code !== env.OWNER_SETUP_CODE) throw new HttpError(410, 'This link isn’t a planner link, or it’s out of date. Ask the organiser for your planner link.');
+    let pid;
+    if (await store.setnx(K.owner, 'pending')) {
+      pid = (await createPlanner(store, { role: 'owner', name })).id;
+      await store.set(K.owner, pid);
+    } else {
+      pid = await store.get(K.owner);
+      if (!pid || pid === 'pending') throw new HttpError(409, 'Setup is still finishing. Try again in a moment.');
     }
-    const raw = await store.getdel(K.invite(await sha256(code)));
-    if (!raw) throw new HttpError(410, 'This setup link has already been used or has been cancelled. Ask the organiser for a new one.');
-    const inv = JSON.parse(raw);
-    const { key, doc } = await createPlanner(store, { role: 'member', name: name || inv.name, lists: inv.lists, tpls: inv.tpls, events: inv.events || [] });
-    await update(store, K.planner(inv.ownerId), (o) => {
-      const s = o.shared.find((x) => x.id === inv.sid);
-      if (s) Object.assign(s, { status: 'active', plannerId: doc.id, codeHash: undefined, joined: today(), name: doc.name });
-    }).catch(() => {});
-    return json({ key, planner: plannerView(doc) });
+    const { key, doc } = await addDevice(store, pid, b.device, true);
+    doc.thisDevice = doc.devices[doc.devices.length - 1].id;
+    return json({ key, status: 'active', planner: await meView(store, doc) });
   }
 
-  // Move this planner to another phone or app: a one-time link, valid for a day.
-  // Opening it there gives that browser a new key and switches this one off.
-  if (path === '/api/me/move' && req.method === 'POST') {
-    const p = await loadPlanner(req, store);
-    const code = rand(15), hash = await sha256(code);
-    const oldHash = await sha256(req.headers.get('x-planner-key'));
-    // Only one move link at a time: a new one cancels any earlier one that hasn't been used.
-    const { result: prev } = await update(store, K.planner(p.id), (d) => { const was = d.moveHash; d.moveHash = hash; return was; });
-    if (prev) await store.del(K.move(prev));
-    await store.set(K.move(hash), JSON.stringify({ pid: p.id, oldHash }), MOVE_TTL);
-    return json({ code });
-  }
-  if (path === '/api/move' && req.method === 'POST') {
-    const code = text((await body(req)).code, 200, 'Code', true);
-    const hash = await sha256(code);
-    const used = 'This move link has already been used, replaced by a newer one, or has expired. Make a new one on the phone or app that has your planner.';
-    const raw = await store.getdel(K.move(hash));
-    if (!raw) throw new HttpError(410, used);
-    const mv = JSON.parse(raw);
-    if (!(await store.get(K.planner(mv.pid)))) throw new HttpError(410, 'That planner no longer exists.');
-    let off = false;
-    const r = await rekey(store, mv.pid, (d) => { if (d.moveHash !== hash) return false; if (!d.on) { off = true; return false; } return true; });
-    if (off) throw new HttpError(403, 'This planner has been turned off. Ask the organiser if you need it back.');
-    if (!r) throw new HttpError(410, used);
-    if (mv.oldHash) await store.del(K.plannerKey(mv.oldHash));  // planners made before keyHash existed
-    return json({ key: r.key, planner: plannerView(r.doc) });
+  // A planner's personal link, opened on a device. The first device works straight away; later ones wait for the owner.
+  if (path === '/api/join' && req.method === 'POST') {
+    const b = await body(req);
+    const code = text(b.code, 200, 'Code', true);
+    const pid = await store.get(K.link(await sha256(code)));
+    if (!pid) throw new HttpError(410, 'This planner link doesn’t work any more. Ask the organiser for a new one.');
+    const { key, status, doc } = await addDevice(store, pid, b.device, false);
+    if (status === 'pending') {
+      const owner = doc.role === 'owner' ? doc : JSON.parse((await store.get(K.planner(await store.get(K.owner)))) || '{}');
+      return json({ key, status, name: doc.name, ownerName: owner.name || 'the organiser' });
+    }
+    doc.thisDevice = doc.devices[doc.devices.length - 1].id;
+    return json({ key, status, planner: plannerView(doc) });
   }
 
   if (path === '/api/me' && req.method === 'GET') {
-    return json(plannerView(await loadPlanner(req, store)));
+    return json(await meView(store, await loadPlanner(req, store)));
   }
   if (path === '/api/me/lists' && req.method === 'PUT') {
     const p = await loadPlanner(req, store);
     const lists = vLists((await body(req)).lists);
     const { doc } = await update(store, K.planner(p.id), (d) => { d.lists = lists; });
-    return json(plannerView(doc));
+    return json(await meView(store, { ...doc, thisDevice: p.thisDevice }));
   }
   if (path === '/api/me/tpls' && req.method === 'PUT') {
     const p = await loadPlanner(req, store);
     const tpls = vTpls((await body(req)).tpls);
     const { doc } = await update(store, K.planner(p.id), (d) => { d.tpls = tpls; });
-    return json(plannerView(doc));
+    return json(await meView(store, { ...doc, thisDevice: p.thisDevice }));
   }
 
-  // Owner only: create a one-time setup link for a family member, with copies of chosen lists and saved events.
+  // Owner only: give a family member their own planner, with copies of chosen lists, saved events and events.
   if (path === '/api/invites' && req.method === 'POST') {
     const owner = await loadPlanner(req, store, { owner: true });
     const b = await body(req);
-    const name = text(b.name, LIMITS.name, 'Name');
+    const name = text(b.name, LIMITS.name, 'Name') || 'Someone';
+    const contact = text(b.contact, 100, 'Email or phone');
     const tplIds = Array.isArray(b.tpls) ? b.tpls : [];
     const tpls = owner.tpls.filter((t) => tplIds.includes(t.id));
     const listIds = new Set([...(Array.isArray(b.lists) ? b.lists : []), ...tpls.flatMap((t) => t.lists)]);
     const lists = owner.lists.filter((l) => listIds.has(l.id));
     const evIds = Array.isArray(b.events) ? b.events : [];
     const events = owner.events.filter((e) => evIds.includes(e.id));
-    if (owner.shared.length >= LIMITS.shared) bad('Too many setup links. Cancel some unused ones first.');
-    const code = rand(15), sid = 's' + rand(6), codeHash = await sha256(code);
-    await store.set(K.invite(codeHash), JSON.stringify({ sid, ownerId: owner.id, name, lists, tpls, events, created: Date.now() }), 30 * DAY);
+    if (owner.shared.length >= LIMITS.shared) bad('Too many planners shared.');
+    const m = await createPlanner(store, { role: 'member', name, lists, tpls, events });
+    const link = rand(15), sid = 's' + rand(6);
+    await store.set(K.link(await sha256(link)), m.id);
     const { doc } = await update(store, K.planner(owner.id), (d) => {
-      d.shared.unshift({ id: sid, name: name || 'Someone', created: today(), status: 'invited', codeHash });
+      d.shared.unshift({ id: sid, plannerId: m.id, name, contact, link, created: today() });
     });
-    return json({ code, planner: plannerView(doc) });
+    return json({ code: link, planner: await meView(store, { ...doc, thisDevice: owner.thisDevice }) });
   }
+
+  // Owner only: turn a shared planner off or on, change its contact note, or approve, deny or remove a device (any planner, including the owner's).
   if ((r = m(/^\/api\/shared\/([A-Za-z0-9_-]+)$/)) && req.method === 'POST') {
     const owner = await loadPlanner(req, store, { owner: true });
-    const { action } = await body(req);
-    const s = owner.shared.find((x) => x.id === r[1]);
+    const { action, contact } = await body(req);
+    const s = owner.shared.find((x) => x.id === r[1] && x.plannerId);
     if (!s) throw new HttpError(404, 'Not found');
-    if (action === 'cancel' && s.status === 'invited') {
-      if (s.codeHash) await store.del(K.invite(s.codeHash));
-    } else if ((action === 'off' || action === 'on') && s.plannerId) {
-      await update(store, K.planner(s.plannerId), (d) => { d.on = action === 'on'; });
+    if (action === 'off' || action === 'on') await update(store, K.planner(s.plannerId), (d) => { d.on = action === 'on'; });
+    else if (action === 'contact') {
+      const c = text(contact, 100, 'Email or phone');
+      await update(store, K.planner(owner.id), (d) => { const x = d.shared.find((y) => y.id === s.id); if (x) x.contact = c; });
     } else bad('That can’t be done');
-    const status = action === 'cancel' ? 'cancelled' : action === 'on' ? 'active' : 'off';
-    const { doc } = await update(store, K.planner(owner.id), (d) => {
-      const x = d.shared.find((y) => y.id === s.id);
-      if (x) { x.status = status; if (status === 'cancelled') delete x.codeHash; }
+    const fresh = JSON.parse(await store.get(K.planner(owner.id)));
+    return json(await meView(store, { ...fresh, thisDevice: owner.thisDevice }));
+  }
+  if (path === '/api/devices' && req.method === 'POST') {
+    const owner = await loadPlanner(req, store, { owner: true });
+    const { pid, did, action } = await body(req);
+    if (pid !== owner.id && !owner.shared.some((s) => s.plannerId === pid)) throw new HttpError(404, 'Not found');
+    if (pid === owner.id && did === owner.thisDevice && action === 'remove') bad('You can’t remove the device you’re using.');
+    let gone = null;
+    await update(store, K.planner(pid), (d) => {
+      const pi = d.pending.findIndex((x) => x.id === did), di = d.devices.findIndex((x) => x.id === did);
+      if (action === 'approve' && pi >= 0) {
+        if (d.devices.length >= MAX_DEVICES) throw new HttpError(400, `A planner can be on at most ${MAX_DEVICES} devices. Remove one first.`);
+        d.devices.push({ ...d.pending.splice(pi, 1)[0], added: today() });
+      } else if (action === 'deny' && pi >= 0) gone = d.pending.splice(pi, 1)[0].keyHash;
+      else if (action === 'remove' && di >= 0) gone = d.devices.splice(di, 1)[0].keyHash;
+      else throw new HttpError(404, 'That device has already been dealt with.');
     });
-    return json(plannerView(doc));
+    if (gone) await store.del(K.plannerKey(gone));
+    const fresh = JSON.parse(await store.get(K.planner(owner.id)));
+    return json(await meView(store, { ...fresh, thisDevice: owner.thisDevice }));
   }
 
   // Create an event (needs an active planner).
@@ -505,7 +540,7 @@ export default {
       } catch (e) {
         const status = e instanceof HttpError ? e.status : 500;
         if (status === 500) console.error(e);
-        return json({ error: status === 500 ? 'Something went wrong on the server. Please try again.' : e.message }, status, headers);
+        return json({ error: status === 500 ? 'Something went wrong on the server. Please try again.' : e.message, ...(status === 500 ? {} : e.extra) }, status, headers);
       }
     }
     if (!env.ASSETS) return new Response('Not found', { status: 404 });

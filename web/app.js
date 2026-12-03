@@ -22,10 +22,11 @@ const qs = new URLSearchParams(location.search);
 const BASE = location.origin + location.pathname.replace(/index\.html$/, '');
 let EID = qs.get('e');
 const START = qs.get('start');
-const MOVE = qs.get('move');
+const JOIN = qs.get('p');
 let PK = store.get('potluck-planner') || '';      // this phone's planner key, if it has one
 let P = null;                                      // the planner (lists, saved events, my events, shared planners)
 let plannerOff = false;
+let pendingInfo = null;                            // this device is waiting for the organiser's approval
 let S = null;                                      // the open event
 let me = store.get('potluck-me') || '';
 let view = null, flashId = null, busy = false, loadErr = '';
@@ -44,8 +45,27 @@ async function api(method, path, body) {
   try { res = await fetch(API + path, { method, headers, body: body ? JSON.stringify(body) : undefined }); }
   catch { const e = new Error('Couldn’t reach the server. Check your connection and try again.'); e.status = 0; throw e; }
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.status = res.status; throw e; }
+  if (!res.ok) { const e = new Error(data.error || 'Something went wrong. Please try again.'); e.status = res.status; e.data = data; throw e; }
   return data;
+}
+// A friendly name for this device, shown to the organiser when it asks for approval.
+function deviceLabel() {
+  const u = navigator.userAgent || '';
+  const dev = /iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1) ? 'iPad' : /iPhone/.test(u) ? 'iPhone' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows PC' : 'Computer';
+  const br = /EdgA?\/|EdgiOS/.test(u) ? 'Edge' : /CriOS|Chrome/.test(u) ? 'Chrome' : /FxiOS|Firefox/.test(u) ? 'Firefox' : /Safari/.test(u) ? 'Safari' : 'browser';
+  let app = false; try { app = navigator.standalone || matchMedia('(display-mode: standalone)').matches; } catch {}
+  return `${dev} · ${app ? 'Home Screen app' : br}`;
+}
+const fmtDay = (d) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '');
+const ago = (t) => { if (!t) return ''; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+function linkBlock(link) {
+  return `<div class="lbl big">Send this link:</div><div class="linkbox"><input id="linkOut" readonly value="${esc(link)}" aria-label="Link"><button type="button" class="btn" id="copyLink">Copy</button></div>`;
+}
+function setPlanner(r) {
+  PK = r.key; store.set('potluck-planner', PK); plannerOff = false;
+  if (r.status === 'pending') { P = null; pendingInfo = { name: r.name, ownerName: r.ownerName }; return; }
+  P = r.planner; pendingInfo = null;
+  if (!me && P.name) { me = P.name; store.set('potluck-me', me); }
 }
 function remember(doc) {
   let v = []; try { v = JSON.parse(store.get('potluck-visited')) || []; } catch {}
@@ -123,6 +143,13 @@ function snack(msg) {
 }
 
 // ---------- the page ----------
+function approvalsHTML() {
+  const reqs = [...(P.pending || []).map((d) => ({ ...d, pid: P.id, who: 'You' })),
+    ...(P.shared || []).flatMap((s) => s.pending.map((d) => ({ ...d, pid: s.plannerId, who: s.name })))];
+  if (!reqs.length) return '';
+  return `<div class="approve"><div class="lbl" style="margin-top:0">Waiting for your approval</div>` + reqs.map((d) => `<div class="dev"><span class="t">${esc(d.who)}</span><span class="m">${esc(d.label)} · ${esc(ago(d.at))}</span>
+    <span class="acts"><button type="button" class="tog2 yes" data-dact="approve" data-pid="${esc(d.pid)}" data-did="${esc(d.id)}">Approve</button><button type="button" class="tog2" data-dact="deny" data-pid="${esc(d.pid)}" data-did="${esc(d.id)}">Deny</button></span></div>`).join('') + '</div>';
+}
 function homeEventsHTML() {
   let visited = []; try { visited = JSON.parse(store.get('potluck-visited')) || []; } catch {}
   const all = [...(P?.events || []), ...visited].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i);
@@ -138,9 +165,11 @@ function render() {
   $('eventLogo').disabled = !has;
   $('kindLabel').textContent = has ? typeLabel(S.icon) : 'GitTogether';
   $('kindPage').textContent = has ? 'Event page' : 'Planner';
-  for (const id of ['listsBtn2', 'tplsBtn2', 'moveBtn2']) $(id).hidden = !P;
+  for (const id of ['listsBtn2', 'tplsBtn2']) $(id).hidden = !P;
   $('plannerBtn2').hidden = !isOwner();
-  $('moveInBtn').hidden = !!P || has;
+  $('pasteBtn').hidden = !!P || !!pendingInfo || has;
+  $('checkBtn').hidden = !pendingInfo || has;
+  $('approvals').innerHTML = !has && isOwner() ? approvalsHTML() : '';
   $('homeLink').hidden = !P || !has;
   if (!has) {
     document.title = 'GitTogether';
@@ -149,6 +178,11 @@ function render() {
     $('wLinks').hidden = !P;
     $('wNote').innerHTML = loadErr && P ? `<div class="offline">That event link didn\u2019t work. ${esc(loadErr)}</div>` : '';
     if (loadErr && !P) { $('wTitle').textContent = 'Event not found'; $('wText').textContent = loadErr; }
+    else if (pendingInfo && !P) {
+      const own = pendingInfo.ownerName === pendingInfo.name;
+      $('wTitle').textContent = 'Waiting for approval';
+      $('wText').textContent = own ? 'This device is waiting to join your planner. Approve it from a device you already use (Home, at the top), then tap Check again.' : `This device is waiting for ${pendingInfo.ownerName} to approve it for ${pendingInfo.name}’s planner. Let ${pendingInfo.ownerName} know, then tap Check again.`;
+    }
     else if (P) { $('wTitle').textContent = 'Plan a get-together'; $('wText').textContent = 'Set up the event, then share the link in your family WhatsApp group. Everyone can RSVP for their household and say what they’re bringing.'; }
     else { $('wTitle').textContent = 'GitTogether'; $('wText').textContent = plannerOff ? 'Your planner has been turned off, so you can’t set up new events. You can still open event links.' : 'To set up events you need a setup link from the organiser. If someone sent you an event link, open that instead.'; }
     $('homeEvents').innerHTML = homeEventsHTML();
@@ -209,30 +243,23 @@ function msgBlock(txt, closeLabel = 'Not now') {
 
 const VIEWS = {
   redeem() {
-    return head('Welcome', false, 'family') + `<p class="sub">This link sets up your own planner on this phone, so you can create events, guest lists and saved events. It works once.</p>
-      <div class="note-box">Afterwards, bookmark this page or add it to your home screen in this same browser. Your planner lives in this browser. To use it somewhere else (an iPhone Home Screen app, a new phone), tap <b>Use on another phone or app</b>.</div>
+    return head('Welcome', false, 'family') + `<p class="sub">This sets up the organiser’s planner on this device. You can open this link on each of your devices.</p>
+      <div class="note-box">Afterwards, bookmark this page or add it to your Home Screen.</div>
       <label class="f" for="rName">Your name<input id="rName" autocomplete="name" placeholder="Your name" value="${esc(me)}"></label>
       <p class="err" id="rErr"></p>
       <button type="button" class="btn" id="rGo">Set up my planner</button>`;
   },
-  moveOut() {
-    const link = view.code ? `${BASE}?move=${view.code}` : '';
-    const txt = link ? `My GitTogether planner. Open this where I want to use it (works once, for 24 hours):\n${link}` : '';
-    return head('Move your planner', false, 'share') + `<p class="sub">Moves your planner to another phone, or into the GitTogether app on your Home Screen.</p>
-      <div class="note-box">The link works <b>once</b>, for 24 hours. When it’s opened, your planner moves there and <b>stops working here</b>. Your events, guest lists and saved events go with it.</div>
-      ${link ? `<div class="lbl big">Step 2: Copy the link or send it to yourself</div>` + msgBlock(txt, 'Done') + `
-      <div class="lbl big">Step 3: Open it where you want the planner</div>
-      <p class="sub"><b>New phone:</b> tap the link there.<br><b>iPhone Home Screen app:</b> open GitTogether from the Home Screen, tap <b>Moving your planner here?</b> and paste the link.</p>` : `
-      <div class="lbl big">Step 1: Make a move link</div>
-      <p class="err" id="mErr"></p>
-      <button type="button" class="btn" id="mCreate">Make a move link</button>`}`;
+  join() {
+    return head('Your planner', false, 'family') + `<p class="sub">Set up your GitTogether planner on this device, so you can create events, guest lists and saved events.</p>
+      <div class="note-box">The first device you use is ready straight away. Each extra device or browser needs the organiser’s approval. Afterwards, bookmark this page or add it to your Home Screen.</div>
+      <p class="err" id="jErr"></p>
+      <button type="button" class="btn" id="jGo">Set up on this device</button>`;
   },
-  moveIn() {
-    return head('Move my planner here', false, 'family') + `<p class="sub">This brings your planner from your other phone or browser to this one. It will stop working in the old place.</p>
-      ${PK && P ? '<div class="note-box">This browser already has a planner. It will be replaced by the one you’re moving.</div>' : ''}
-      ${view.code ? '' : `<label class="f" for="mvCode">Paste your move link<input id="mvCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…?move=…"></label>`}
-      <p class="err" id="mvErr"></p>
-      <button type="button" class="btn" id="mvGo">Move my planner here</button>`;
+  paste() {
+    return head('Use a planner link', false, 'family') + `<p class="sub">If you were sent a planner link, or this is your Home Screen app, paste the link here.</p>
+      <label class="f" for="pasteIn">Planner link<input id="pasteIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…"></label>
+      <p class="err" id="pasteErr"></p>
+      <button type="button" class="btn" id="pasteGo">Continue</button>`;
   },
   who() {
     let ask = '';
@@ -408,26 +435,36 @@ const VIEWS = {
       ${view.isNew ? '' : '<div class="links"><span></span><button type="button" class="danger" id="rmList">Delete this list</button></div>'}`;
   },
   planner() {
-    const sel = view.sel, inc = plannerIncludes(sel), who = view.who.trim();
-    const txt = view.code ? `${who ? `Hi ${who}! ` : ''}Here’s our GitTogether planner so you can set up your own get-togethers. This link is just for you and works once, on your phone. Open it, then bookmark the page:\n${BASE}?start=${view.code}${inc.length ? `\n\nIt comes with: ${inc.join(', ')}.` : ''}` : '';
+    const sel = view.sel, inc = plannerIncludes(sel);
+    const devRow = (pid, d, mine) => `<div class="dev"><span class="t">${esc(d.label)}</span><span class="m">${d.id === P.thisDevice && mine ? 'This device' : 'Since ' + esc(fmtDay(d.added))}</span>${d.id === P.thisDevice && mine ? '' : `<span class="acts"><button type="button" class="tog2" data-dact="remove" data-pid="${esc(pid)}" data-did="${esc(d.id)}" data-dname="${esc(d.label)}">Remove</button></span>`}</div>`;
+    const penRow = (pid, d) => `<div class="dev pend"><span class="t">${esc(d.label)}</span><span class="m">Waiting for approval · ${esc(ago(d.at))}</span><span class="acts"><button type="button" class="tog2 yes" data-dact="approve" data-pid="${esc(pid)}" data-did="${esc(d.id)}">Approve</button><button type="button" class="tog2" data-dact="deny" data-pid="${esc(pid)}" data-did="${esc(d.id)}">Deny</button></span></div>`;
+    if (view.code) {
+      return head('Share the planner', false, 'share') + `<p class="sub">${view.who ? `This link is just for ${esc(view.who)}.` : 'This link is just for them.'}</p>
+        ${linkBlock(`${BASE}?p=${view.code}`)}
+        <div class="note-box" style="margin-top:14px">The first device ${esc(view.who || 'they')} open${view.who ? 's' : ''} it on is ready straight away. Any other device or browser asks you first, and you approve it on your Home.</div>
+        <button type="button" class="btn" id="pDone">Done</button>`;
+    }
     const shared = P.shared || [];
-    const statusText = { invited: 'Link sent, not opened yet', active: 'Active', off: 'Turned off', cancelled: 'Link cancelled' };
-    const btn = { invited: ['cancel', 'Cancel link'], active: ['off', 'Turn off'], off: ['on', 'Turn on'] };
     return head('Share the planner', false, 'share') + `<p class="sub">Gives one family member their own planner for setting up events. Only you can do this.</p>
-      <div class="note-box">The setup link works <b>once</b>. If it’s forwarded after they’ve opened it, it won’t work. Their planner can’t create setup links of its own.</div>
-      ${view.code ? `<div class="lbl">Message for ${esc(who || 'them')}</div>` + msgBlock(txt, 'Done') + `<button type="button" class="recent" id="pAnother">Create another setup link</button>` : `
       <label class="f" for="pWho">Who is it for?<input id="pWho" value="${esc(view.who)}" placeholder="e.g. Aunt Mary" autocomplete="off" maxlength="60"></label>
+      <label class="f" for="pContact">Email or phone <span class="opt">(optional, just for your list)</span><input id="pContact" value="${esc(view.contact || '')}" autocomplete="off" autocapitalize="off" maxlength="100"></label>
       <div class="lbl big">What to give them</div>
       <p class="sub" style="margin:0 0 6px">Take a whole group with All, or tap to pick one or more.</p>
       ${shareGroup('Guest lists', 'lists', lists().map((l) => [l.id, l.name]))}
       ${shareGroup('Saved events', 'tpls', tpls().map((t) => [t.id, t.name]))}
-      ${shareGroup('Your events', 'events', (P.events || []).map((e) => [e.id, e.title + (e.date ? ' \u00b7 ' + fmtWhen({ date: e.date }) : '')]))}
-      <p class="sub" style="margin:10px 0 0">Guest lists and saved events are copied, so changes they make won\u2019t affect yours. A saved event brings its guest lists with it. Events you pick appear in their \u201cYour events\u201d, so they can open, edit and reuse them.</p>
+      ${shareGroup('Your events', 'events', (P.events || []).map((e) => [e.id, e.title + (e.date ? ' · ' + fmtWhen({ date: e.date }) : '')]))}
+      <p class="sub" style="margin:10px 0 0">Guest lists and saved events are copied, so changes they make won’t affect yours. A saved event brings its guest lists with it. Events you pick appear in their “Your events”.${inc.length ? '' : ''}</p>
       <p class="err" id="pErr"></p>
-      <button type="button" class="btn" id="pCreate" style="margin-top:8px">Create setup link</button>`}
-      <div class="lbl" style="margin-top:28px">Planners you’ve shared</div>
-      <p class="sub" style="margin:0 0 4px">Turn one off if a phone is lost or someone shouldn’t set up events any more. Their events keep working.</p>
-      ${shared.filter((x) => x.status !== 'cancelled').map((x) => `<div class="prow${x.status === 'off' ? ' off' : ''}"><span class="t">${esc(x.name)}</span><span class="m">${statusText[x.status] || ''}${x.joined ? ` · since ${esc(new Date(x.joined + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }))}` : ''}</span>${btn[x.status] ? `<button type="button" class="tog2" data-sp="${esc(x.id)}" data-spa="${btn[x.status][0]}">${btn[x.status][1]}</button>` : ''}</div>`).join('') || '<p class="sub">None yet.</p>'}`;
+      <button type="button" class="btn" id="pCreate" style="margin-top:8px">Create their planner link</button>
+      <div class="lbl big" style="margin-top:30px">People with a planner</div>
+      ${shared.map((x) => `<div class="pcard${x.on ? '' : ' off'}">
+        <div class="ph"><span class="t">${esc(x.name)}</span><span class="m">${[x.contact, !x.on ? 'Turned off' : x.devices.length ? pl(x.devices.length, 'device') : 'Link not opened yet'].filter(Boolean).map(esc).join(' · ')}</span></div>
+        ${x.pending.map((d) => penRow(x.plannerId, d)).join('')}${x.devices.map((d) => devRow(x.plannerId, d)).join('')}
+        <div class="links"><button type="button" class="danger" data-plink="${esc(x.id)}">Show their link</button><button type="button" class="danger" data-sp="${esc(x.id)}" data-spa="${x.on ? 'off' : 'on'}">${x.on ? 'Turn off' : 'Turn on'}</button></div>
+      </div>`).join('') || '<p class="sub">None yet.</p>'}
+      <div class="lbl big" style="margin-top:30px">Your devices</div>
+      <p class="sub" style="margin:0 0 4px">To use GitTogether on another of your devices, open your own link (the one you first set up with) there. It works straight away.</p>
+      <div class="pcard">${(P.pending || []).map((d) => penRow(P.id, d)).join('')}${(P.devices || []).map((d) => devRow(P.id, d, true)).join('')}</div>`;
   },
 };
 
@@ -738,7 +775,7 @@ function plannerIncludes(sel) {
   const ev = sel.events.map((id) => (P.events || []).find((e) => e.id === id)).filter(Boolean);
   return [...lids.map((id) => lists().find((l) => l.id === id)).filter(Boolean).map((l) => `${l.name} (guest list)`), ...tl.map((t) => `${t.name} (saved event)`), ...ev.map((e) => `${e.title} (event)`)];
 }
-function openPlanner() { if (isOwner()) open({ type: 'planner', who: '', code: '', sel: { lists: lists().map((l) => l.id), tpls: tpls().map((t) => t.id), events: [] } }); }
+function openPlanner() { if (isOwner()) open({ type: 'planner', who: '', contact: '', code: '', sel: { lists: lists().map((l) => l.id), tpls: tpls().map((t) => t.id), events: [] } }); }
 
 // ---------- confirmations ----------
 function confirmBox(title, msg, okLabel, onOk) {
@@ -770,8 +807,7 @@ $('editEvBtn').onclick = openEdit;
 $('listsBtn2').onclick = () => open({ type: 'lists' });
 $('tplsBtn2').onclick = () => open({ type: 'tpls' });
 $('plannerBtn2').onclick = openPlanner;
-$('moveBtn2').onclick = () => open({ type: 'moveOut', code: '' });
-$('moveInBtn').onclick = () => open({ type: 'moveIn', code: '' });
+$('pasteBtn').onclick = () => open({ type: 'paste' });
 
 document.addEventListener('click', async (e) => {
   if (e.target.id === 'scrim') { if (e.target.closest('.cwrap')) return; return isEditView() ? (view.type === 'dish' ? open({ ...rctx(), type: 'h' }) : cancelEdit()) : backOrClose(); }
@@ -784,7 +820,7 @@ document.addEventListener('click', async (e) => {
   if (ds.back !== undefined) return view.back ? open(view.back) : open({ ...rctx(), type: 'h' });
   if (t.id === 'menuBtn') return open({ type: 'menu' });
   if (t.id === 'eventLogo') return S ? open({ type: 'icons' }) : null;
-  if (t.id === 'waGo') { setTimeout(() => { if (view && !['planner', 'moveOut'].includes(view.type)) close(); }, 400); return; }
+  if (t.id === 'waGo') { setTimeout(() => { if (view && view.type !== 'planner') close(); }, 400); return; }
   // Switch between events and the home screen without reloading the page.
   if (t.classList.contains('home-ev') && !view) {
     e.preventDefault(); EID = new URL(t.href).searchParams.get('e'); go(eventLink(EID));
@@ -797,36 +833,47 @@ document.addEventListener('click', async (e) => {
   }
   if (t.id === 'copy') { navigator.clipboard?.writeText($('msg')?.value || '').then(() => snack('Copied'), () => snack('Copy isn’t allowed here. Select the text instead')); return; }
 
-  if (view?.type === 'moveOut' && t.id === 'mCreate') {
-    if (busy) return; busy = true;
-    try { view.code = (await api('POST', '/api/me/move')).code; redraw(); }
-    catch (err) { $('mErr').textContent = err.message; } finally { busy = false; }
+  if (t.id === 'copyLink') {
+    const inp = $('linkOut');
+    navigator.clipboard?.writeText(inp.value).then(() => snack('Link copied'), () => { inp.select(); snack('Copy isn’t allowed here. The link is selected: copy it from there'); });
+    if (!navigator.clipboard) { inp.select(); snack('The link is selected: copy it from there'); }
     return;
   }
-  if (view?.type === 'moveIn' && t.id === 'mvGo') {
-    let code = view.code;
-    if (!code) {
-      const v = ($('mvCode').value || '').trim();
-      code = (v.match(/[?&]move=([A-Za-z0-9_-]+)/) || [])[1] || (/^[A-Za-z0-9_-]{10,}$/.test(v) ? v : '');
-      if (!code) { $('mvErr').textContent = 'Paste the whole move link, starting with https://'; return; }
-    }
+  if (ds.dact) {
+    const act = ds.dact;
+    const run = async () => { try { P = await api('POST', '/api/devices', { pid: ds.pid, did: ds.did, action: act }); if (view) redraw(); render(); snack(act === 'approve' ? 'Approved' : act === 'deny' ? 'Request turned down' : 'Device removed'); } catch (err) { snack(err.message); } };
+    if (act === 'remove') return confirmBox(`Remove ${ds.dname}?`, 'That device won’t be able to use the planner any more. Opening the planner link there again will ask for your approval.', 'Remove', run);
+    return run();
+  }
+  if (t.id === 'checkBtn') {
+    try { P = await api('GET', '/api/me'); pendingInfo = null; render(); snack(`Approved. Your planner is ready${P.name ? ', ' + P.name : ''}`); }
+    catch (err) { if (err.status === 401) { PK = ''; store.del('potluck-planner'); pendingInfo = null; render(); snack('This device wasn’t approved. Ask the organiser.'); } else snack(err.data?.pending ? 'Still waiting for approval' : err.message); }
+    return;
+  }
+  if (view?.type === 'paste' && t.id === 'pasteGo') {
+    const v = ($('pasteIn').value || '').trim();
+    const pm = v.match(/[?&]p=([A-Za-z0-9_-]+)/), sm = v.match(/[?&]start=([^&#\s]+)/);
+    if (pm) return open({ type: 'join', code: pm[1] });
+    if (sm) return open({ type: 'redeem', code: decodeURIComponent(sm[1]) });
+    $('pasteErr').textContent = 'That isn’t a planner link. Paste the whole link, starting with https://';
+    return;
+  }
+  if (view?.type === 'join' && t.id === 'jGo') {
     if (busy) return; busy = true;
     try {
-      const r = await api('POST', '/api/move', { code });
-      PK = r.key; store.set('potluck-planner', PK); P = r.planner; plannerOff = false;
-      if (!me && P.name) { me = P.name; store.set('potluck-me', me); }
-      go(BASE, true);
-      close(); render(); snack(`Your planner is here now${P.name ? ', ' + P.name : ''}`);
-    } catch (err) { $('mvErr').textContent = err.message; } finally { busy = false; }
+      const r = await api('POST', '/api/join', { code: view.code, device: deviceLabel() });
+      setPlanner(r); go(BASE, true); close(); render();
+      snack(r.status === 'pending' ? 'Request sent. Waiting for approval' : `Your planner is ready${P.name ? ', ' + P.name : ''}`);
+    } catch (err) { $('jErr').textContent = err.message; } finally { busy = false; }
     return;
   }
   if (view?.type === 'redeem' && t.id === 'rGo') {
     if (busy) return; busy = true;
     try {
       const name = $('rName').value.trim();
-      const r = await api('POST', '/api/redeem', { code: START, name });
-      PK = r.key; store.set('potluck-planner', PK); P = r.planner; plannerOff = false;
+      const r = await api('POST', '/api/redeem', { code: view.code || START, name, device: deviceLabel() });
       if (name) { me = name; store.set('potluck-me', me); }
+      setPlanner(r);
       go(BASE, true);
       close(); render(); snack(r.recovered ? `Your planner is back${P.name ? ', ' + P.name : ''}. Any other copy has stopped working.` : `Your planner is ready${P.name ? ', ' + P.name : ''}`);
     } catch (err) { $('rErr').textContent = err.message; } finally { busy = false; }
@@ -852,7 +899,6 @@ document.addEventListener('click', async (e) => {
       const act = ds.spa, x = (P.shared || []).find((y) => y.id === ds.sp);
       const go = async () => { try { P = await api('POST', `/api/shared/${ds.sp}`, { action: act }); redraw(); } catch (err) { snack(err.message); } };
       if (act === 'off') return confirmBox(`Turn off ${x.name}’s planner?`, 'They won’t be able to set up new events or use their guest lists and saved events. Events they already set up keep working.', 'Turn off', go);
-      if (act === 'cancel') return confirmBox('Cancel this setup link?', `The link you sent ${x.name} will stop working.`, 'Cancel link', go);
       return go();
     }
     const groupIds = (k) => (k === 'lists' ? lists() : k === 'tpls' ? tpls() : P.events || []).map((x) => x.id);
@@ -861,11 +907,12 @@ document.addEventListener('click', async (e) => {
     if (ds.shnone) { view.sel[ds.shnone] = []; return redraw(); }
     if (t.id === 'pCreate') {
       if (busy) return; busy = true;
-      try { const r = await api('POST', '/api/invites', { name: view.who.trim(), lists: view.sel.lists, tpls: view.sel.tpls, events: view.sel.events }); P = r.planner; view.code = r.code; redraw(); }
+      try { const r = await api('POST', '/api/invites', { name: view.who.trim(), contact: (view.contact || '').trim(), lists: view.sel.lists, tpls: view.sel.tpls, events: view.sel.events }); P = r.planner; view.code = r.code; redraw(); }
       catch (err) { $('pErr').textContent = err.message; } finally { busy = false; }
       return;
     }
-    if (t.id === 'pAnother') { view.code = ''; view.who = ''; return redraw(); }
+    if (ds.plink) { const x = (P.shared || []).find((y) => y.id === ds.plink); if (x) { view.code = x.link; view.who = x.name; view.fromList = true; redraw(); } return; }
+    if (t.id === 'pDone') { if (view.fromList) { view.code = ''; view.who = ''; view.fromList = false; return redraw(); } return openPlanner(); }
   }
   if (view?.type === 'lists') {
     if (ds.lid) return openList(lists().find((l) => l.id === ds.lid), view);
@@ -971,6 +1018,7 @@ document.addEventListener('click', async (e) => {
 document.addEventListener('input', (e) => {
   const x = e.target;
   if (view?.type === 'planner' && x.id === 'pWho') view.who = x.value;
+  if (view?.type === 'planner' && x.id === 'pContact') view.contact = x.value;
   if (view?.type === 'tpl' && x.id === 'tName') view.draft.name = x.value;
   if (view?.type === 'list') {
     if (x.id === 'lName') view.draft.name = x.value;
@@ -1011,12 +1059,12 @@ async function refresh() {
 async function boot() {
   if (PK) {
     try { P = await api('GET', '/api/me'); }
-    catch (e) { if (e.status === 403) plannerOff = true; if (e.status === 401) { PK = ''; store.del('potluck-planner'); } }
+    catch (e) { if (e.status === 403) { if (e.data?.pending) pendingInfo = e.data; else plannerOff = true; } if (e.status === 401) { PK = ''; store.del('potluck-planner'); } }
   }
   if (EID) await loadEvent();
   render();
   if (START) return open({ type: 'redeem' });
-  if (MOVE) return open({ type: 'moveIn', code: MOVE });
+  if (JOIN) return open({ type: 'join', code: JOIN });
   if (S && !me) open({ type: 'who' });
 }
 window.addEventListener('popstate', () => location.reload());

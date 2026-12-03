@@ -49,9 +49,9 @@ test('the whole gatekeeper works on D1: owner, event, RSVP, merge', async () => 
   };
   const first = (await call('POST', '/api/redeem', { code: 'code', name: 'Brendan' })).data.key;
   const again = await call('POST', '/api/redeem', { code: 'code' });
-  assert.equal(again.status, 200, 'owner code recovers the owner planner');
+  assert.equal(again.status, 200, 'owner code adds another owner device');
   assert.equal(again.data.planner.name, 'Brendan');
-  assert.equal((await call('GET', '/api/me', null, first)).status, 401);
+  assert.equal((await call('GET', '/api/me', null, first)).status, 200);
   const key = again.data.key;
   const ev = await call('POST', '/api/events', { event: { title: 'Lunch' }, cats: [{ name: 'Mains', target: 2 }], households: [{ id: 'h1', note: '', people: [{ id: 'p1', name: 'Ann', status: 'pending', kid: false }] }] }, key);
   assert.equal(ev.status, 201);
