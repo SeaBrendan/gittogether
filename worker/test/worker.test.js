@@ -29,8 +29,15 @@ test('owner first-run code works once', async () => {
   const me = await call('GET', '/api/me', null, key);
   assert.equal(me.data.role, 'owner');
   assert.equal(me.data.name, 'Brendan');
+  // Using the owner code again recovers the same owner planner here; the old copy stops working.
+  await call('PUT', '/api/me/lists', { lists: [{ id: 'l1', name: 'Family', households: [[{ name: 'Brendan' }]] }] }, key);
   const again = await call('POST', '/api/redeem', { code: 'owner-first-run-code', name: 'Someone else' });
-  assert.equal(again.status, 410);
+  assert.equal(again.status, 200);
+  assert.equal(again.data.planner.name, 'Brendan');
+  assert.equal(again.data.planner.lists[0].name, 'Family');
+  assert.equal((await call('GET', '/api/me', null, key)).status, 401, 'lost phone no longer works');
+  assert.equal((await call('GET', '/api/me', null, again.data.key)).status, 200);
+  assert.equal((await call('POST', '/api/redeem', { code: 'wrong-code' })).status, 410);
 });
 
 test('only the owner can create setup links; each works once; copies lists and saved events', async () => {
@@ -218,4 +225,15 @@ test('a new move link cancels the earlier one, so a planner can never end up in 
   assert.equal((await call('GET', '/api/me', null, ok)).status, 401);
   assert.equal((await call('GET', '/api/me', null, moved.data.key)).status, 200);
   assert.ok(!('moveHash' in moved.data.planner));
+});
+
+test('owner recovery also cuts off planners made before keys were tracked', async () => {
+  const key = await owner();
+  const pid = globalThis.__potluckMemory.get('pl:owner');
+  const d = JSON.parse(globalThis.__potluckMemory.get('pl:p:' + pid)); delete d.keyHash;
+  globalThis.__potluckMemory.set('pl:p:' + pid, JSON.stringify(d));  // as stored by the first release
+  assert.equal((await call('GET', '/api/me', null, key)).status, 200);
+  const again = await call('POST', '/api/redeem', { code: 'owner-first-run-code' });
+  assert.equal(again.status, 200);
+  assert.equal((await call('GET', '/api/me', null, key)).status, 401);
 });

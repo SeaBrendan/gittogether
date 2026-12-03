@@ -250,10 +250,12 @@ const K = {
 async function loadPlanner(req, store, { owner = false } = {}) {
   const key = req.headers.get('x-planner-key');
   if (!key) throw new HttpError(401, 'You need a planner for this. Ask the organiser for a setup link.');
-  const pid = await store.get(K.plannerKey(await sha256(key)));
+  const hash = await sha256(key);
+  const pid = await store.get(K.plannerKey(hash));
   const raw = pid && (await store.get(K.planner(pid)));
-  if (!raw) throw new HttpError(401, 'This planner isn’t recognised. Ask the organiser for a new setup link.');
-  const p = JSON.parse(raw);
+  const p = raw && JSON.parse(raw);
+  // keyHash is the one browser that currently holds this planner; any older copy is refused.
+  if (!p || (p.keyHash && p.keyHash !== hash)) throw new HttpError(401, 'This planner isn’t recognised here any more. It may have been moved to another phone or app.');
   if (!p.on) throw new HttpError(403, 'This planner has been turned off. Ask the organiser if you need it back.');
   if (owner && p.role !== 'owner') throw new HttpError(403, 'Only the organiser can do that.');
   return p;
@@ -267,9 +269,24 @@ function plannerView(p) {
 async function createPlanner(store, { role, name, lists = [], tpls = [], events = [] }) {
   const pid = 'p' + rand(9);
   const key = rand(24);
-  const doc = { id: pid, role, name: name || (role === 'owner' ? 'Organiser' : 'Planner'), on: true, created: Date.now(), lists, tpls, events, shared: [] };
+  const keyHash = await sha256(key);
+  const doc = { id: pid, role, name: name || (role === 'owner' ? 'Organiser' : 'Planner'), on: true, created: Date.now(), lists, tpls, events, shared: [], keyHash };
   await store.set(K.planner(pid), JSON.stringify(doc));
-  await store.set(K.plannerKey(await sha256(key)), pid);
+  await store.set(K.plannerKey(keyHash), pid);
+  return { key, doc };
+}
+
+// Give planner pid a fresh key for this browser; every other copy stops working.
+async function rekey(store, pid, check = () => true) {
+  const key = rand(24), keyHash = await sha256(key);
+  let old = null;
+  const { doc, result: ok } = await update(store, K.planner(pid), (d) => {
+    if (!check(d)) return false;
+    old = d.keyHash; d.keyHash = keyHash; delete d.moveHash; return true;
+  });
+  if (!ok) return null;
+  await store.set(K.plannerKey(keyHash), pid);
+  if (old) await store.del(K.plannerKey(old));
   return { key, doc };
 }
 
@@ -308,8 +325,13 @@ async function routeApi(req, env, store, path) {
     const code = text(b.code, 200, 'Code', true);
     const name = text(b.name, LIMITS.name, 'Your name');
     if (env.OWNER_SETUP_CODE && code === env.OWNER_SETUP_CODE) {
-      const pid = 'pending';
-      if (!(await store.setnx(K.owner, pid))) throw new HttpError(410, 'This setup link has already been used.');
+      if (!(await store.setnx(K.owner, 'pending'))) {
+        // Already set up: recover the owner planner into this browser (lost phone, cleared data, new app).
+        const pid = await store.get(K.owner);
+        if (!pid || pid === 'pending') throw new HttpError(409, 'Setup is still finishing. Try again in a moment.');
+        const r = await rekey(store, pid);
+        return json({ key: r.key, planner: plannerView(r.doc), recovered: true });
+      }
       const { key, doc } = await createPlanner(store, { role: 'owner', name });
       await store.set(K.owner, doc.id);
       return json({ key, planner: plannerView(doc) });
@@ -345,16 +367,12 @@ async function routeApi(req, env, store, path) {
     if (!raw) throw new HttpError(410, used);
     const mv = JSON.parse(raw);
     if (!(await store.get(K.planner(mv.pid)))) throw new HttpError(410, 'That planner no longer exists.');
-    const { doc: p, result: ok } = await update(store, K.planner(mv.pid), (d) => {
-      if (d.moveHash !== hash) return false;
-      delete d.moveHash; return true;
-    });
-    if (!ok) throw new HttpError(410, used);
-    if (!p.on) throw new HttpError(403, 'This planner has been turned off. Ask the organiser if you need it back.');
-    const key = rand(24);
-    await store.set(K.plannerKey(await sha256(key)), p.id);
-    if (mv.oldHash) await store.del(K.plannerKey(mv.oldHash));
-    return json({ key, planner: plannerView(p) });
+    let off = false;
+    const r = await rekey(store, mv.pid, (d) => { if (d.moveHash !== hash) return false; if (!d.on) { off = true; return false; } return true; });
+    if (off) throw new HttpError(403, 'This planner has been turned off. Ask the organiser if you need it back.');
+    if (!r) throw new HttpError(410, used);
+    if (mv.oldHash) await store.del(K.plannerKey(mv.oldHash));  // planners made before keyHash existed
+    return json({ key: r.key, planner: plannerView(r.doc) });
   }
 
   if (path === '/api/me' && req.method === 'GET') {

@@ -828,7 +828,7 @@ document.addEventListener('click', async (e) => {
       PK = r.key; store.set('potluck-planner', PK); P = r.planner; plannerOff = false;
       if (name) { me = name; store.set('potluck-me', me); }
       go(BASE, true);
-      close(); render(); snack(`Your planner is ready${P.name ? ', ' + P.name : ''}`);
+      close(); render(); snack(r.recovered ? `Your planner is back${P.name ? ', ' + P.name : ''}. Any other copy has stopped working.` : `Your planner is ready${P.name ? ', ' + P.name : ''}`);
     } catch (err) { $('rErr').textContent = err.message; } finally { busy = false; }
     return;
   }
