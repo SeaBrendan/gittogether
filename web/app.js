@@ -206,7 +206,9 @@ function render() {
     (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>');
   const my = mine();
   const waitingH = T.waiting;
-  const names = (h) => h.people.map((p, i) => `<span class="nm ${p.status}"><span class="dot ${p.status}"></span>${esc(p.name)}${i === 0 ? CDOT : ''}</span>`).join('') + (h === my ? '<span class="you">YOU</span>' : '');
+  // YOU sits next to the person this device belongs to (or the RSVP contact if the name isn't listed).
+  const youAt = (h) => (h !== my ? -1 : Math.max(0, h.people.findIndex((p) => p.name.trim().toLowerCase() === (me || '').trim().toLowerCase())));
+  const names = (h) => { const y = youAt(h); return h.people.map((p, i) => `<span class="nm ${p.status}"><span class="dot ${p.status}"></span>${esc(p.name)}${i === 0 ? CDOT : ''}${i === y ? ' <span class="you">YOU</span>' : ''}</span>`).join(''); };
   $('list').innerHTML = S.households.filter((h) => !waitingH.includes(h)).map((h) => {
     const going = h.people.filter((p) => p.status === 'going').length;
     const ds = S.dishes.filter((d) => d.hid === h.id);
