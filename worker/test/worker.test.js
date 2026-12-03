@@ -311,3 +311,14 @@ test('locked events: only the creator and co-planners (with the PIN) can edit; g
   const old = await call('POST', '/api/events', { event: { title: 'Old style' }, cats: CATS }, ok);
   assert.equal(old.data.access.edit, true); assert.equal((await call('GET', `/api/events/${old.data.id}`)).data.access.edit, true);
 });
+
+test('the organiser has the creator’s controls on every event; others see whether they are a planner', async () => {
+  const ok = await owner();
+  const sib = (await join((await call('POST', '/api/invites', { name: 'Siobhan' }, ok)).data.code)).data.key;
+  const ev = await call('POST', '/api/events', { event: { title: 'Siobhan’s party' }, cats: CATS, lock: true, pin: '2468' }, sib);
+  const asOwner = await call('GET', `/api/events/${ev.data.id}`, null, ok);
+  assert.equal(asOwner.data.access.creator, true); assert.equal(asOwner.data.pin, '2468');
+  assert.equal((await call('POST', `/api/events/${ev.data.id}/ops`, { ops: [{ op: 'event.access', lock: false, pin: '' }] }, ok)).status, 200);
+  const guest = await call('GET', `/api/events/${ev.data.id}`);
+  assert.equal(guest.data.access.planner, false); assert.equal(guest.data.access.creator, false);
+});

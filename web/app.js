@@ -361,6 +361,7 @@ const VIEWS = {
       : fl ? stepbar(stepN, 'Add the event details', `Guests are already added from “${esc(fl.name)}”.`)
       : stepbar(stepN, 'Fill in the event details', P ? 'Guests: pick a guest list below, or skip it and people add themselves when they RSVP.' : 'Guests add themselves when they RSVP from the link you send.');
     return ehead(tm ? 'Edit saved event' : edit ? 'Edit event' : 'New event', f.icon, tm ? 'Save saved event' : edit ? 'Save event changes' : tp ? `Create event from ${tp.name}` : 'Create event') + stepTop + intro + `
+      ${edit && !f.acc ? `<div class="note-box" style="margin-bottom:16px"><b>Who can edit this event</b><br>${S.access && !S.access.planner ? 'This browser isn’t using your planner, so you’re treated as a guest here. Open the event from your planner’s Home screen to change who can edit it.' : 'Only the planner who made this event can change who can edit it.'}</div>` : ''}
       ${f.acc ? `<div class="lbl" style="margin-top:4px">Who can edit this event?</div><div class="access" id="accRows" style="margin-bottom:20px">${accessHTML()}</div>` : ''}
       ${P && !edit ? `<div class="lbl" style="margin-top:4px">${tm ? 'Guest lists to invite' : 'Who’s invited?'}</div>
       ${tp ? '' : `<p class="sub" style="margin:0 0 8px">${tm ? 'Everyone on these lists is added to each new event as “no reply yet”.' : 'Optional. Pick saved lists and those families can just tap their names to reply.'}</p>`}

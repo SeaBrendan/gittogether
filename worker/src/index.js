@@ -122,14 +122,15 @@ function vPin(v) {
   return pin;
 }
 // What this requester may do with an event.
-export function eventAccess(doc, pid) {
-  const creator = !!pid && doc.by === pid, co = !!pid && (doc.co || []).some((c) => c.id === pid);
+// p: the requesting planner (or null). The organiser (owner) has the creator's controls on every event.
+export function eventAccess(doc, p) {
+  const pid = p?.id, creator = !!pid && (doc.by === pid || p.role === 'owner'), co = !!pid && (doc.co || []).some((c) => c.id === pid);
   return { creator, co, edit: !doc.lock || creator || co };
 }
 // The event as one requester sees it: the PIN and co-planner list only go to the planner who made it.
-export function eventView(doc, pid) {
+export function eventView(doc, p) {
   const { pin, pinTry, co, ...rest } = doc;
-  const access = eventAccess(doc, pid);
+  const access = { ...eventAccess(doc, p), planner: !!p };
   return { ...rest, lock: !!doc.lock, coOn: !!(doc.lock && pin), access, ...(access.creator ? { pin: pin || '', co: co || [] } : {}) };
 }
 const ONLY_PLANNERS = 'Only the event’s planners can change the event.';
@@ -527,7 +528,7 @@ async function routeApi(req, env, store, path) {
     await update(store, K.planner(p.id), (d) => {
       d.events = [{ id: doc.id, title: doc.event.title, date: doc.event.date }, ...d.events].slice(0, LIMITS.events);
     }).catch(() => {});
-    return json(eventView(doc, p.id), 201);
+    return json(eventView(doc, p), 201);
   }
   // A planner opened this event: keep it in their "Your events" on all their devices (co-planning).
   if ((r = m(/^\/api\/me\/events\/([A-Za-z0-9_-]+)$/)) && req.method === 'PUT') {
@@ -548,7 +549,7 @@ async function routeApi(req, env, store, path) {
     const raw = await store.get(K.event(r[1]));
     if (!raw) throw new HttpError(404, 'We couldn’t find that event. The link may be incomplete, or the event has ended and been tidied away.');
     const p = await optPlanner(req, store);
-    return json(eventView(JSON.parse(raw), p?.id));
+    return json(eventView(JSON.parse(raw), p));
   }
   if ((r = m(/^\/api\/events\/([A-Za-z0-9_-]+)\/ops$/)) && req.method === 'POST') {
     const b = await body(req);
@@ -558,7 +559,7 @@ async function routeApi(req, env, store, path) {
     const p = await optPlanner(req, store);
     const { doc } = await update(store, K.event(r[1]), (d) => {
       before = { title: d.event.title, date: d.event.date };
-      const acc = eventAccess(d, p?.id), ops = Array.isArray(b.ops) ? b.ops : [];
+      const acc = eventAccess(d, p), ops = Array.isArray(b.ops) ? b.ops : [];
       if (!acc.edit && ops.some((o) => o?.op === 'event.set')) throw new HttpError(403, ONLY_PLANNERS);
       if (!acc.creator && ops.some((o) => o?.op === 'event.access' || o?.op === 'co.remove')) throw new HttpError(403, 'Only the planner who made this event can change who edits it.');
       applyOps(d, b.ops);
@@ -573,7 +574,7 @@ async function routeApi(req, env, store, path) {
         }).catch(() => {});
       }
     }
-    return json(eventView(doc, p?.id));
+    return json(eventView(doc, p));
   }
   // A planner becomes a co-planner of a locked event with the PIN its creator gave them.
   if ((r = m(/^\/api\/events\/([A-Za-z0-9_-]+)\/coplan$/)) && req.method === 'POST') {
@@ -581,7 +582,7 @@ async function routeApi(req, env, store, path) {
     const b = await body(req);
     const pin = typeof b.pin === 'string' ? b.pin.trim() : '';
     const { doc, result } = await update(store, K.event(r[1]), (d) => {
-      if (eventAccess(d, p.id).creator || eventAccess(d, p.id).co) return 'ok';
+      if (eventAccess(d, p).creator || eventAccess(d, p).co) return 'ok';
       if (!d.lock || !d.pin) throw new HttpError(409, 'This event doesn’t have co-planners turned on.');
       const t = d.pinTry || { n: 0, until: 0 };
       if (t.until > Date.now()) throw new HttpError(429, 'Too many wrong PINs. Try again in 15 minutes.');
@@ -599,7 +600,7 @@ async function routeApi(req, env, store, path) {
     await update(store, K.planner(p.id), (d) => {
       if (!d.events.some((x) => x.id === doc.id)) d.events = [{ id: doc.id, title: doc.event.title, date: doc.event.date }, ...d.events].slice(0, LIMITS.events);
     }).catch(() => {});
-    return json(eventView(doc, p.id));
+    return json(eventView(doc, p));
   }
   throw new HttpError(404, 'Not found');
 }
