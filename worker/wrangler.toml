@@ -4,6 +4,7 @@ name = "gittogether"
 main = "src/index.js"
 compatibility_date = "2025-06-01"
 workers_dev = true
+preview_urls = false      # no per-version preview addresses (they would share the real database)
 
 [assets]
 directory = "../web"
