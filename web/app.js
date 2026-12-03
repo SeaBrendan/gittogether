@@ -30,7 +30,7 @@ let plannerGone = false;                          // this device's planner acces
 let pendingInfo = null;                            // this device is waiting for the organiser's approval
 let S = null;                                      // the open event
 let me = store.get('potluck-me') || '';
-let view = null, flashId = null, busy = false, loadErr = '';
+let view = null, flashId = null, busy = false, loadErr = '', loadFail = false;
 
 const eventLink = (id) => `${BASE}?e=${id}`;
 // Change the address bar without reloading (ignored where the browser doesn't allow it).
@@ -183,8 +183,9 @@ function render() {
     $('mainBtn').hidden = !P;
     $('mainBtn').textContent = 'Set up event';
     $('wLinks').hidden = !P;
-    $('wNote').innerHTML = loadErr && P ? `<div class="offline">That event link didn\u2019t work. ${esc(loadErr)}</div>` : '';
-    if (loadErr && !P) { $('wTitle').textContent = 'Event not found'; $('wText').textContent = loadErr; }
+    const again = loadFail ? ' <button type="button" class="recent" id="retryLoad">Try again</button>' : '';
+    $('wNote').innerHTML = loadErr && P ? `<div class="offline">${loadFail ? 'That event couldn\u2019t be loaded just now.' : 'That event link didn\u2019t work.'} ${esc(loadErr)}${again}</div>` : loadErr && loadFail ? again : '';
+    if (loadErr && !P) { $('wTitle').textContent = loadFail ? 'Couldn\u2019t load the event' : 'Event not found'; $('wText').textContent = loadErr; }
     else if (pendingInfo && !P) {
       const own = pendingInfo.ownerName === pendingInfo.name;
       $('wTitle').textContent = 'Waiting for approval';
@@ -951,6 +952,7 @@ document.addEventListener('click', async (e) => {
   if (ds.ok !== undefined) return view.type === 'ev' ? (view.mode === 'tpl' ? saveTplForm() : saveEvent()) : view.type === 'list' ? saveList() : view.type === 'tpl' ? saveTpl() : commitRsvp();
   if (ds.back !== undefined) return view.back ? open(view.back) : open({ ...rctx(), type: 'h' });
   if (t.id === 'menuBtn') return open({ type: 'menu' });
+  if (t.id === 'retryLoad') { location.reload(); return; }
   if (t.id === 'eventLogo') return S && canEdit() ? open({ type: 'icons' }) : null;
   if (t.id === 'coBtn') return open({ type: 'copin' });
   if (t.id === 'waGo') { setTimeout(() => { if (view && view.type !== 'planner') close(); }, 400); return; }
@@ -1213,8 +1215,17 @@ document.addEventListener('keydown', (e) => {
 
 // ---------- start up and stay fresh ----------
 async function loadEvent() {
-  try { S = await api('GET', `/api/events/${encodeURIComponent(EID)}`); remember(S); loadErr = ''; }
-  catch (e) { S = null; loadErr = e.message; if (e.status === 404) { EID = null; go(BASE, true); } }
+  // A hiccup on the server or the network gets two quiet retries before showing an error.
+  for (let tries = 0; ; tries++) {
+    try { S = await api('GET', `/api/events/${encodeURIComponent(EID)}`); remember(S); loadErr = ''; loadFail = false; break; }
+    catch (e) {
+      const passing = e.status === 0 || e.status >= 500;
+      if (passing && tries < 2) { await new Promise((r) => setTimeout(r, tries ? 2500 : 800)); continue; }
+      S = null; loadErr = e.message; loadFail = passing;
+      if (e.status === 404) { EID = null; go(BASE, true); }
+      break;
+    }
+  }
   // Planners keep every event they open in Your events, on all their devices.
   if (S && P && !(P.events || []).some((x) => x.id === S.id)) api('PUT', `/api/me/events/${S.id}`).then((v) => { P = v; }, () => {});
 }
