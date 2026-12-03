@@ -23,7 +23,7 @@
 :root{color-scheme:light dark;
   --bg:light-dark(#ffffff,#0c0c0d);--ink:light-dark(#111112,#f4f4f5);--soft:light-dark(#5f5f66,#a8a8b0);
   --faint:light-dark(#8e8e95,#75757c);--line:light-dark(#e6e6ea,#26262a);--fill:light-dark(#f3f3f6,#1a1a1d);
-  --outside:light-dark(#dfe6f1,#000000);--accent:light-dark(#0b8457,#3ccf8a);--maybe:light-dark(#c98a00,#f0b429);
+  --outside:light-dark(#dfe6f1,#000000);--accent:light-dark(#0b8457,#3ccf8a);--maybe:light-dark(#c98a00,#f0b429);--contact:light-dark(#2563eb,#60a5fa);
   --btn:light-dark(#111112,#f4f4f5);--btn-ink:light-dark(#ffffff,#0c0c0d);
   --win:light-dark(#f1f6fe,#0f1a2b);--win-line:light-dark(#c9d9f2,#2c4366);--win-field:light-dark(#ffffff,#16243a);--win-fill:light-dark(#e2ecfb,#1a2c47)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -132,7 +132,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .chip small{font-size:14px;opacity:.75;font-weight:500}
 .hh{border:1.5px solid var(--win-line);border-radius:16px;padding:4px 14px 2px;margin:0 0 12px;background:var(--win-field)}
 .hhh{display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:600;color:var(--soft);padding-top:4px}
-.rc{grid-column:1/-1;justify-self:start;font-size:13px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--accent);margin:2px 0 -4px}
+.cdot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--contact);margin:0 0 0 6px;vertical-align:1px}
+.cdot.gap{visibility:hidden}
+.nmf{display:flex;align-items:center;gap:8px;min-width:0}.nmf .cdot{margin:0}.nmf input{flex:1;min-width:0}
+.ckey{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--soft);margin:6px 0 4px}.ckey .cdot{margin:0}
 .lp{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--win-line)}
 .lp input{border:0;background:none;padding:6px 0;border-radius:0;font-weight:600}
 .hh .add{border-bottom:0}
@@ -279,6 +282,7 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
       <div class="need" id="need"></div>
       <ul class="list" id="list"></ul>
       <div class="wait" id="wait"></div>
+      <p class="ckey"><span class="cdot"></span>RSVP contact: replies for the household</p>
       <div class="linksrow"><button type="button" class="recent" id="recentBtn">Recent changes</button></div>
       <div id="offline"></div>
     </div>

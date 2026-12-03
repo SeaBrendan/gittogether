@@ -204,7 +204,7 @@ function render() {
     (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>');
   const my = mine();
   const waitingH = T.waiting;
-  const names = (h) => h.people.map((p) => `<span class="nm ${p.status}"><span class="dot ${p.status}"></span>${esc(p.name)}</span>`).join('') + (h === my ? '<span class="you">YOU</span>' : '');
+  const names = (h) => h.people.map((p, i) => `<span class="nm ${p.status}"><span class="dot ${p.status}"></span>${esc(p.name)}${i === 0 ? CDOT : ''}</span>`).join('') + (h === my ? '<span class="you">YOU</span>' : '');
   $('list').innerHTML = S.households.filter((h) => !waitingH.includes(h)).map((h) => {
     const going = h.people.filter((p) => p.status === 'going').length;
     const ds = S.dishes.filter((d) => d.hid === h.id);
@@ -244,8 +244,10 @@ function msgBlock(txt, closeLabel = 'Not now') {
     <div class="links"><button type="button" class="danger" data-close>${closeLabel}</button><button type="button" class="danger" id="copy">Copy text</button></div>`;
 }
 
-// Marks the first person in a household: they reply for everyone in it.
-const RC = '<span class="rc">RSVP contact</span>';
+// A blue dot marks the RSVP contact: the first person in a household, who replies for everyone in it.
+const CDOT = '<span class="cdot" title="RSVP contact" aria-label="RSVP contact"></span>';
+const CGAP = '<span class="cdot gap" aria-hidden="true"></span>';
+const CKEY = '<p class="ckey"><span class="cdot"></span>RSVP contact: replies for the household</p>';
 const VIEWS = {
   redeem() {
     return head('Welcome', false, 'family') + `<p class="sub">This sets up the organiser’s planner on this device. You can open this link on each of your devices.</p>
@@ -275,7 +277,7 @@ const VIEWS = {
     // One name per household: the first person, who replies for everyone in it.
     const heads = S.households.map((h) => h.people[0]).filter(Boolean);
     return head('Who are you?', false, 'who') + `<p class="sub">Tap your name, or the name of whoever replies for your household. This phone remembers it. No sign-in.</p>
-      <div class="picker">${heads.map((p) => `<button type="button" data-pick="${esc(p.name)}">${esc(p.name)}</button>`).join('')}</div>
+      <div class="picker">${heads.map((p) => `<button type="button" data-pick="${esc(p.name)}">${esc(p.name)}${CDOT}</button>`).join('')}</div>
       <label class="f" for="newName">Not listed?<input id="newName" autocomplete="name" placeholder="Your name" value="${esc(view.pending || '')}"></label>
       ${ask || '<button type="button" class="btn" id="newGo">Continue</button>'}`;
   },
@@ -284,9 +286,9 @@ const VIEWS = {
     const title = view.isNew || h === mine() ? 'Your RSVP' : `${(h || D).people[0]?.name || 'This'}’s RSVP`;
     return ehead(title, 'rsvp', 'Save RSVP') + `<p class="sub">Make your changes, then tap ✓ to save or ✕ to cancel. Anyone in the family can update this.</p>
       <div class="lbl">Who’s coming</div>
-      ${D.people.map((p, i) => `<div class="p">${i === 0 ? RC : ''}
+      ${D.people.length ? CKEY : ''}${D.people.map((p, i) => `<div class="p">
         <button type="button" class="rmx" data-rmp="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">${RMX}</button>
-        <input aria-label="Name" value="${esc(p.name)}" data-rename="${esc(p.id)}" maxlength="60">
+        <span class="nmf">${i === 0 ? CDOT : CGAP}<input aria-label="Name" value="${esc(p.name)}" data-rename="${esc(p.id)}" maxlength="60"></span>
         <button type="button" class="kid" data-kid="${esc(p.id)}" aria-pressed="${p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button>
         <div class="seg" role="group" aria-label="${esc(p.name)}">${['going', 'maybe', 'no'].map((s) => `<button type="button" data-s="${s}" data-st="${esc(p.id)}" aria-pressed="${p.status === s}">${LABEL[s]}</button>`).join('')}</div>
       </div>`).join('') || '<p class="sub" style="margin:10px 0">Nobody on this RSVP yet.</p>'}
@@ -432,10 +434,11 @@ const VIEWS = {
   },
   list() {
     const L = view.draft;
-    return ehead(view.isNew ? 'New guest list' : 'Edit guest list', 'family', 'Save guest list') + `<p class="sub">Group people by household so each family can reply together. Tap ✓ to save or ✕ to cancel.</p>
+    return ehead(view.isNew ? 'New guest list' : 'Edit guest list', 'family', 'Save guest list') + `<p class="sub">Group people by household so each family can reply together. Tap ✓ to save or ✕ to cancel. Put the person who replies for each household first.</p>
       <label class="f" for="lName">List name<input id="lName" value="${esc(L.name)}" placeholder="e.g. My family, Annual potluck" maxlength="120"></label>
+      ${L.households.length ? CKEY : ''}
       ${L.households.map((hh, hi) => `<div class="hh"><div class="hhh"><span>Household ${hi + 1}</span><button type="button" class="danger" data-rmhh="${hi}">Remove</button></div>
-        ${hh.map((p, pi) => `<div class="lp">${pi === 0 ? RC : ''}<button type="button" class="rmx" data-rmlp="${hi}:${pi}" aria-label="Remove ${esc(p.name || 'person')}">${RMX}</button><input data-lpname="${hi}:${pi}" value="${esc(p.name)}" placeholder="Name" aria-label="Name" maxlength="60"><button type="button" class="kid" data-lpkid="${hi}:${pi}" aria-pressed="${!!p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button></div>`).join('')}
+        ${hh.map((p, pi) => `<div class="lp"><button type="button" class="rmx" data-rmlp="${hi}:${pi}" aria-label="Remove ${esc(p.name || 'person')}">${RMX}</button><span class="nmf">${pi === 0 ? CDOT : CGAP}<input data-lpname="${hi}:${pi}" value="${esc(p.name)}" placeholder="Name" aria-label="Name" maxlength="60"></span><button type="button" class="kid" data-lpkid="${hi}:${pi}" aria-pressed="${!!p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button></div>`).join('')}
         <div class="add"><input id="lpAdd${hi}" data-lpaddin="${hi}" placeholder="Add a person" aria-label="Add a person" maxlength="60"><button type="button" data-lpadd="${hi}">Add</button></div></div>`).join('')}
       <button type="button" class="plus" id="addHH">+ Add a household</button>
       <p class="err" id="lErr"></p>
