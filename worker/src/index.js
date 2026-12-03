@@ -235,12 +235,15 @@ async function update(store, key, fn, ttl = 0) {
   throw new HttpError(409, 'Lots of people are saving right now. Please try again.');
 }
 
+const MOVE_TTL = DAY;
+
 // ---------- planners ----------
 const K = {
   owner: 'pl:owner',
   plannerKey: (hash) => `pl:pk:${hash}`,
   planner: (pid) => `pl:p:${pid}`,
   invite: (hash) => `pl:inv:${hash}`,
+  move: (hash) => `pl:mv:${hash}`,
   event: (eid) => `pl:e:${eid}`,
 };
 
@@ -320,6 +323,30 @@ async function routeApi(req, env, store, path) {
       if (s) Object.assign(s, { status: 'active', plannerId: doc.id, codeHash: undefined, joined: today(), name: doc.name });
     }).catch(() => {});
     return json({ key, planner: plannerView(doc) });
+  }
+
+  // Move this planner to another phone or app: a one-time link, valid for a day.
+  // Opening it there gives that browser a new key and switches this one off.
+  if (path === '/api/me/move' && req.method === 'POST') {
+    const p = await loadPlanner(req, store);
+    const code = rand(15);
+    const oldHash = await sha256(req.headers.get('x-planner-key'));
+    await store.set(K.move(await sha256(code)), JSON.stringify({ pid: p.id, oldHash }), MOVE_TTL);
+    return json({ code });
+  }
+  if (path === '/api/move' && req.method === 'POST') {
+    const code = text((await body(req)).code, 200, 'Code', true);
+    const raw = await store.getdel(K.move(await sha256(code)));
+    if (!raw) throw new HttpError(410, 'This move link has already been used or has expired. Make a new one on the phone or app that has your planner.');
+    const mv = JSON.parse(raw);
+    const praw = await store.get(K.planner(mv.pid));
+    if (!praw) throw new HttpError(410, 'That planner no longer exists.');
+    const p = JSON.parse(praw);
+    if (!p.on) throw new HttpError(403, 'This planner has been turned off. Ask the organiser if you need it back.');
+    const key = rand(24);
+    await store.set(K.plannerKey(await sha256(key)), p.id);
+    if (mv.oldHash) await store.del(K.plannerKey(mv.oldHash));
+    return json({ key, planner: plannerView(p) });
   }
 
   if (path === '/api/me' && req.method === 'GET') {

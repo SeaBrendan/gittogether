@@ -179,3 +179,31 @@ test('setup links can include chosen past events in the new planner\u2019s event
   assert.deepEqual(red.data.planner.events.map((e) => e.title), ['Summer BBQ']);
   assert.notEqual(a.data.id, b.data.id);
 });
+
+test('move link: works once, moves the planner, old copy stops working', async () => {
+  const ok = await owner();
+  assert.equal((await call('POST', '/api/me/move', null)).status, 401, 'needs a planner');
+  const mv = await call('POST', '/api/me/move', null, ok);
+  assert.equal(mv.status, 200);
+  const moved = await call('POST', '/api/move', { code: mv.data.code });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.data.planner.role, 'owner');
+  assert.equal(moved.data.planner.name, 'Brendan');
+  assert.notEqual(moved.data.key, ok);
+  assert.equal((await call('GET', '/api/me', null, moved.data.key)).status, 200, 'new copy works');
+  assert.equal((await call('GET', '/api/me', null, ok)).status, 401, 'old copy stops working');
+  assert.equal((await call('POST', '/api/move', { code: mv.data.code })).status, 410, 'move link works once');
+  assert.equal((await call('POST', '/api/move', { code: 'nonsense' })).status, 410);
+});
+
+test('a turned-off manager cannot move their planner', async () => {
+  const ok = await owner();
+  const inv = await call('POST', '/api/invites', { name: 'Aunt Mary' }, ok);
+  const mary = (await call('POST', '/api/redeem', { code: inv.data.code })).data.key;
+  const mv = await call('POST', '/api/me/move', null, mary);
+  assert.equal(mv.status, 200);
+  const sid = inv.data.planner.shared[0].id;
+  assert.equal((await call('POST', `/api/shared/${sid}`, { action: 'off' }, ok)).status, 200);
+  assert.equal((await call('POST', '/api/move', { code: mv.data.code })).status, 403);
+  assert.equal((await call('POST', '/api/me/move', null, mary)).status, 403);
+});

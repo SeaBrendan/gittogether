@@ -22,6 +22,7 @@ const qs = new URLSearchParams(location.search);
 const BASE = location.origin + location.pathname.replace(/index\.html$/, '');
 let EID = qs.get('e');
 const START = qs.get('start');
+const MOVE = qs.get('move');
 let PK = store.get('potluck-planner') || '';      // this phone's planner key, if it has one
 let P = null;                                      // the planner (lists, saved events, my events, shared planners)
 let plannerOff = false;
@@ -139,6 +140,8 @@ function render() {
   $('kindPage').textContent = has ? 'Event page' : 'Planner';
   for (const id of ['listsBtn', 'listsBtn2', 'tplsBtn', 'tplsBtn2']) $(id).hidden = !P;
   $('plannerBtn').hidden = $('plannerBtn2').hidden = !isOwner();
+  $('moveBtn').hidden = $('moveBtn2').hidden = !P;
+  $('moveInBtn').hidden = !!P || has;
   $('homeLink').hidden = !P;
   if (!has) {
     document.title = 'GitTogether';
@@ -208,10 +211,29 @@ function msgBlock(txt, closeLabel = 'Not now') {
 const VIEWS = {
   redeem() {
     return head('Welcome', false, 'family') + `<p class="sub">This link sets up your own planner on this phone, so you can create events, guest lists and saved events. It works once.</p>
-      <div class="note-box">Afterwards, bookmark this page or add it to your home screen in this same browser. Your planner lives on this phone.</div>
+      <div class="note-box">Afterwards, bookmark this page or add it to your home screen in this same browser. Your planner lives in this browser. To use it somewhere else (an iPhone Home Screen app, a new phone), tap <b>Use on another phone or app</b>.</div>
       <label class="f" for="rName">Your name<input id="rName" autocomplete="name" placeholder="Your name" value="${esc(me)}"></label>
       <p class="err" id="rErr"></p>
       <button type="button" class="btn" id="rGo">Set up my planner</button>`;
+  },
+  moveOut() {
+    const link = view.code ? `${BASE}?move=${view.code}` : '';
+    const txt = link ? `My GitTogether planner. Open this where I want to use it (works once, for 24 hours):\n${link}` : '';
+    return head('Move your planner', false, 'share') + `<p class="sub">Moves your planner to another phone, or into the GitTogether app on your Home Screen.</p>
+      <div class="note-box">The link works <b>once</b>, for 24 hours. When it’s opened, your planner moves there and <b>stops working here</b>. Your events, guest lists and saved events go with it.</div>
+      ${link ? `<div class="lbl big">Step 2: Copy the link or send it to yourself</div>` + msgBlock(txt, 'Done') + `
+      <div class="lbl big">Step 3: Open it where you want the planner</div>
+      <p class="sub"><b>New phone:</b> tap the link there.<br><b>iPhone Home Screen app:</b> open GitTogether from the Home Screen, tap <b>Moving your planner here?</b> and paste the link.</p>` : `
+      <div class="lbl big">Step 1: Make a move link</div>
+      <p class="err" id="mErr"></p>
+      <button type="button" class="btn" id="mCreate">Make a move link</button>`}`;
+  },
+  moveIn() {
+    return head('Move my planner here', false, 'family') + `<p class="sub">This brings your planner from your other phone or browser to this one. It will stop working in the old place.</p>
+      ${PK && P ? '<div class="note-box">This browser already has a planner. It will be replaced by the one you’re moving.</div>' : ''}
+      ${view.code ? '' : `<label class="f" for="mvCode">Paste your move link<input id="mvCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…?move=…"></label>`}
+      <p class="err" id="mvErr"></p>
+      <button type="button" class="btn" id="mvGo">Move my planner here</button>`;
   },
   who() {
     let ask = '';
@@ -749,6 +771,8 @@ $('editEvBtn').onclick = openEdit;
 $('listsBtn').onclick = $('listsBtn2').onclick = () => open({ type: 'lists' });
 $('tplsBtn').onclick = $('tplsBtn2').onclick = () => open({ type: 'tpls' });
 $('plannerBtn').onclick = $('plannerBtn2').onclick = openPlanner;
+$('moveBtn').onclick = $('moveBtn2').onclick = () => open({ type: 'moveOut', code: '' });
+$('moveInBtn').onclick = () => open({ type: 'moveIn', code: '' });
 
 document.addEventListener('click', async (e) => {
   if (e.target.id === 'scrim') { if (e.target.closest('.cwrap')) return; return isEditView() ? (view.type === 'dish' ? open({ ...rctx(), type: 'h' }) : cancelEdit()) : backOrClose(); }
@@ -761,7 +785,7 @@ document.addEventListener('click', async (e) => {
   if (ds.back !== undefined) return view.back ? open(view.back) : open({ ...rctx(), type: 'h' });
   if (t.id === 'menuBtn') return open({ type: 'menu' });
   if (t.id === 'eventLogo') return S ? open({ type: 'icons' }) : null;
-  if (t.id === 'waGo') { setTimeout(() => { if (view && view.type !== 'planner') close(); }, 400); return; }
+  if (t.id === 'waGo') { setTimeout(() => { if (view && !['planner', 'moveOut'].includes(view.type)) close(); }, 400); return; }
   // Switch between events and the home screen without reloading the page.
   if (t.classList.contains('home-ev') && !view) {
     e.preventDefault(); EID = new URL(t.href).searchParams.get('e'); go(eventLink(EID));
@@ -774,6 +798,29 @@ document.addEventListener('click', async (e) => {
   }
   if (t.id === 'copy') { navigator.clipboard?.writeText($('msg')?.value || '').then(() => snack('Copied'), () => snack('Copy isn’t allowed here. Select the text instead')); return; }
 
+  if (view?.type === 'moveOut' && t.id === 'mCreate') {
+    if (busy) return; busy = true;
+    try { view.code = (await api('POST', '/api/me/move')).code; redraw(); }
+    catch (err) { $('mErr').textContent = err.message; } finally { busy = false; }
+    return;
+  }
+  if (view?.type === 'moveIn' && t.id === 'mvGo') {
+    let code = view.code;
+    if (!code) {
+      const v = ($('mvCode').value || '').trim();
+      code = (v.match(/[?&]move=([A-Za-z0-9_-]+)/) || [])[1] || (/^[A-Za-z0-9_-]{10,}$/.test(v) ? v : '');
+      if (!code) { $('mvErr').textContent = 'Paste the whole move link, starting with https://'; return; }
+    }
+    if (busy) return; busy = true;
+    try {
+      const r = await api('POST', '/api/move', { code });
+      PK = r.key; store.set('potluck-planner', PK); P = r.planner; plannerOff = false;
+      if (!me && P.name) { me = P.name; store.set('potluck-me', me); }
+      go(BASE, true);
+      close(); render(); snack(`Your planner is here now${P.name ? ', ' + P.name : ''}`);
+    } catch (err) { $('mvErr').textContent = err.message; } finally { busy = false; }
+    return;
+  }
   if (view?.type === 'redeem' && t.id === 'rGo') {
     if (busy) return; busy = true;
     try {
@@ -970,6 +1017,7 @@ async function boot() {
   if (EID) await loadEvent();
   render();
   if (START) return open({ type: 'redeem' });
+  if (MOVE) return open({ type: 'moveIn', code: MOVE });
   if (S && !me) open({ type: 'who' });
 }
 window.addEventListener('popstate', () => location.reload());
