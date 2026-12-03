@@ -47,6 +47,9 @@ button{font-family:inherit;font-size:inherit;color:inherit}
 .brand .kind{font-size:15px;color:var(--soft);font-weight:500;line-height:1.2}
 .brand .kind b{display:block;color:var(--ink);font-size:17px;font-weight:600}
 .pad{padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+.homebtn{display:inline-flex;align-items:center;gap:6px;flex:none;background:var(--btn);color:var(--btn-ink);text-decoration:none;font-size:17px;font-weight:600;border-radius:999px;padding:10px 16px 10px 13px}
+.homebtn svg{width:20px;height:20px}
+.homebtn[hidden]{display:none!important}
 .top{display:flex;justify-content:space-between;align-items:center;gap:8px;padding-top:18px}
 .me{margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .editev{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--win-line);background:var(--win-field);border-radius:999px;padding:8px 15px;font-size:16px;font-weight:500;cursor:pointer;min-height:42px;white-space:nowrap}
@@ -238,7 +241,7 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
 <body>
 <div class="app" id="app">
   <div class="pad">
-    <div class="top"><div class="brand"><button type="button" class="logobtn" id="eventLogo" aria-label="Change the event icon"></button><span class="kind"><span id="kindLabel">GitTogether</span><b id="kindPage">Event page</b></span></div></div>
+    <div class="top"><div class="brand"><button type="button" class="logobtn" id="eventLogo" aria-label="Change the event icon"></button><span class="kind"><span id="kindLabel">GitTogether</span><b id="kindPage">Event page</b></span></div><a class="homebtn" id="homeLink" href="./" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5L12 4l9 7.5M5.5 9.5V20h5v-6h3v6h5V9.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>Home</a></div>
     <div id="eventHead" hidden>
       <h1 id="evTitle"></h1>
       <div class="when" id="evWhen"></div>
@@ -258,7 +261,7 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
       <div class="need" id="need"></div>
       <ul class="list" id="list"></ul>
       <div class="wait" id="wait"></div>
-      <div class="linksrow"><button type="button" class="recent" id="recentBtn">Recent changes</button><button type="button" class="recent" id="listsBtn">Guest lists</button><button type="button" class="recent" id="tplsBtn">Saved events</button><button type="button" class="recent" id="plannerBtn">Share the planner</button><button type="button" class="recent" id="moveBtn">Use on another phone or app</button><a class="recent" id="homeLink" href="./">My events</a></div>
+      <div class="linksrow"><button type="button" class="recent" id="recentBtn">Recent changes</button></div>
       <div id="offline"></div>
     </div>
     <div style="height:10px"></div>

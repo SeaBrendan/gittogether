@@ -138,11 +138,10 @@ function render() {
   $('eventLogo').disabled = !has;
   $('kindLabel').textContent = has ? typeLabel(S.icon) : 'GitTogether';
   $('kindPage').textContent = has ? 'Event page' : 'Planner';
-  for (const id of ['listsBtn', 'listsBtn2', 'tplsBtn', 'tplsBtn2']) $(id).hidden = !P;
-  $('plannerBtn').hidden = $('plannerBtn2').hidden = !isOwner();
-  $('moveBtn').hidden = $('moveBtn2').hidden = !P;
+  for (const id of ['listsBtn2', 'tplsBtn2', 'moveBtn2']) $(id).hidden = !P;
+  $('plannerBtn2').hidden = !isOwner();
   $('moveInBtn').hidden = !!P || has;
-  $('homeLink').hidden = !P;
+  $('homeLink').hidden = !P || !has;
   if (!has) {
     document.title = 'GitTogether';
     $('mainBtn').hidden = !P;
@@ -768,10 +767,10 @@ $('meBtn').onclick = () => open({ type: 'who' });
 $('recentBtn').onclick = () => open({ type: 'hist' });
 $('mainBtn').onclick = () => (S ? myRsvp() : P ? openSetup() : null);
 $('editEvBtn').onclick = openEdit;
-$('listsBtn').onclick = $('listsBtn2').onclick = () => open({ type: 'lists' });
-$('tplsBtn').onclick = $('tplsBtn2').onclick = () => open({ type: 'tpls' });
-$('plannerBtn').onclick = $('plannerBtn2').onclick = openPlanner;
-$('moveBtn').onclick = $('moveBtn2').onclick = () => open({ type: 'moveOut', code: '' });
+$('listsBtn2').onclick = () => open({ type: 'lists' });
+$('tplsBtn2').onclick = () => open({ type: 'tpls' });
+$('plannerBtn2').onclick = openPlanner;
+$('moveBtn2').onclick = () => open({ type: 'moveOut', code: '' });
 $('moveInBtn').onclick = () => open({ type: 'moveIn', code: '' });
 
 document.addEventListener('click', async (e) => {
