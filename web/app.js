@@ -32,7 +32,7 @@ let S = null;                                      // the open event
 let me = store.get('potluck-me') || '';
 let view = null, flashId = null, busy = false, loadErr = '', loadFail = false;
 // The RSVP being filled in on the event page. Nothing is saved until Send RSVP.
-let R = null; const openSec = { who: false, dish: false };
+let R = null, openTab = '';   // '', 'who' or 'dish': one section at a time
 
 const eventLink = (id) => `${BASE}?e=${id}`;
 // Change the address bar without reloading (ignored where the browser doesn't allow it).
@@ -265,8 +265,8 @@ function renderRsvp() {
   $('rsvpBox').innerHTML = `<div class="rh"><h2>${esc(title)}</h2></div>${body}
     ${dirty ? '<p class="unsent">Not sent yet. Tap Send RSVP when you’re ready.</p>' : ''}<p class="err" id="rErr"></p>`;
   $('sendRsvp').classList.toggle('dirty', dirty);
-  $('whoSec').hidden = !openSec.who; $('dishSec').hidden = !openSec.dish;
-  $('whoTab').setAttribute('aria-expanded', openSec.who); $('dishTab').setAttribute('aria-expanded', openSec.dish);
+  $('whoSec').hidden = openTab !== 'who'; $('dishSec').hidden = openTab !== 'dish';
+  $('whoTab').setAttribute('aria-pressed', openTab === 'who'); $('dishTab').setAttribute('aria-pressed', openTab === 'dish');
   $('myDishes').innerHTML = `<div class="lbl" style="margin-top:18px">${R.other ? 'This household is bringing' : 'You’re bringing'}</div>` +
     (D.dishes.map((d) => `<button type="button" class="mydish" data-rd="${esc(d.id)}"><div class="t">${esc(d.title)}</div><div class="m">${esc([catName(d.cat), d.desc, d.by ? 'from ' + d.by : ''].filter(Boolean).join(' · '))}</div></button>`).join('') || '<p class="sub" style="margin:4px 0 0">Nothing yet. Tap a category above, or add a dish.</p>') +
     `<button type="button" class="plus" id="rAddDish">+ Add a dish</button>`;
@@ -299,8 +299,8 @@ async function sendRsvp() {
   } catch (e) { rErr(e.message); } finally { busy = false; $('sendRsvp').disabled = false; }
 }
 function toggleSec(k) {
-  openSec[k] = !openSec[k]; renderRsvp();
-  if (openSec[k]) { const el = $(k === 'who' ? 'whoSec' : 'dishSec'); try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} }
+  openTab = openTab === k ? '' : k; renderRsvp();
+  if (openTab) { const el = $(k === 'who' ? 'whoSec' : 'dishSec'); try { el.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} }
 }
 window.addEventListener('beforeunload', (e) => { if (S && rDirty()) { e.preventDefault(); e.returnValue = ''; } });
 

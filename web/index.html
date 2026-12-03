@@ -274,12 +274,13 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
 .rmore button{border:0;background:none;color:var(--soft);font-size:15px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;padding:6px 0}
 .unsent{font-size:15px;font-weight:600;color:var(--accent);margin:8px 0 0}
 .rsvp .err{margin-top:6px}
-.actbar{position:sticky;top:0;z-index:6;display:grid;grid-template-columns:1.25fr 1fr 1fr;gap:8px;align-items:stretch;padding:10px 0;margin-top:10px;background:var(--win)}
-.actbar .btn{min-height:50px;font-size:17px;padding:8px 10px}
+.actbar{position:sticky;top:0;z-index:6;display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:stretch;padding:10px 0;margin-top:10px;background:var(--win)}
+.actbar .btn{grid-column:1/-1;min-height:52px;font-size:18px;padding:8px 12px;gap:10px}
+.actbar .btn svg{width:22px;height:22px;flex:none}
 .actbar .btn.dirty{background:var(--accent);color:#fff}
 .tab{border:1.5px solid var(--win-line);background:var(--win-field);border-radius:14px;font-size:15px;font-weight:600;line-height:1.2;padding:6px 8px;cursor:pointer;min-height:50px}
-.tab[aria-expanded=true]{background:var(--btn);color:var(--btn-ink);border-color:var(--btn)}
-.sec{scroll-margin-top:84px;margin-top:8px}
+.tab[aria-pressed=true]{background:var(--btn);color:var(--btn-ink);border-color:var(--btn)}
+.sec{scroll-margin-top:130px;margin-top:8px}
 .sech{font-size:22px;letter-spacing:-.01em;margin:18px 0 0}
 .sec .stats{margin-top:12px}
 .sec .need{margin-top:12px}
@@ -327,9 +328,9 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
     <div id="eventBody" hidden>
       <section class="rsvp" id="rsvpBox"></section>
       <div class="actbar" id="actbar">
-        <button type="button" class="btn" id="sendRsvp">Send RSVP</button>
-        <button type="button" class="tab" id="whoTab" aria-expanded="false">Who’s coming</button>
-        <button type="button" class="tab" id="dishTab" aria-expanded="false">Bring a dish</button>
+        <button type="button" class="btn" id="sendRsvp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 2.5L10.5 13.5M21.5 2.5l-7 19-4-8-8-4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>Send RSVP</button>
+        <button type="button" class="tab" id="whoTab" aria-pressed="false">Who’s coming</button>
+        <button type="button" class="tab" id="dishTab" aria-pressed="false">Bring a dish</button>
       </div>
       <section id="dishSec" class="sec" hidden>
         <h2 class="sech">Bring a dish</h2>
