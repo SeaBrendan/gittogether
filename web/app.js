@@ -549,7 +549,7 @@ function guestChanges(O, N) {
     const o = O.find((x) => x.id === h.id);
     if (!o) { if (h.people.length) { ops.push({ op: 'household.add', household: { ...h, people: h.people.map((p) => ({ ...p, name: p.name.trim() })) } }); parts.push(`invited ${fam(h)}`); } return; }
     if (!h.people.length) { ops.push({ op: 'household.remove', hid: h.id }); parts.push(`removed ${fam(o)}`); return; }
-    const hops = rsvpOps({ ...o, dishes: [] }, { ...o, people: h.people.map((p) => ({ ...p, name: p.name.trim() })), dishes: [] }, false, h.id);
+    const hops = rsvpOps({ ...o, dishes: [] }, { ...o, people: h.people.map((p) => { const n = p.name.trim(), was = o.people.find((x) => x.id === p.id); return { ...p, name: was && was.name.trim() === n ? was.name : n }; }), dishes: [] }, false, h.id);
     ops.push(...hops);
     hops.forEach((x) => {
       if (x.op === 'person.add') parts.push(`added ${x.person.name}`);
@@ -637,7 +637,8 @@ async function saveEvent() {
       close(); render(); open({ type: 'invite', note, step });
       return;
     }
-    const O = S.event, parts = [];
+    // Blank and missing count as the same, so only real edits from this save are listed.
+    const O = Object.fromEntries(Object.keys(E).map((k) => [k, S.event[k] || ''])), parts = [];
     if (E.title !== O.title) parts.push(`renamed it “${E.title}”`);
     if (E.date !== O.date || E.time !== O.time) parts.push(`moved it to ${fmtWhen(E) || 'no set time'}`);
     if (E.place !== O.place) parts.push(E.place ? `changed the place to ${E.place}` : 'removed the place');
@@ -647,7 +648,7 @@ async function saveEvent() {
     const added = cats.filter((c) => !c.id), removed = S.cats.filter((c) => !cats.some((n) => n.id === c.id));
     if (added.length) parts.push(`added ${added.map((c) => c.name).join(', ')}`);
     if (removed.length) parts.push(`removed ${removed.map((c) => c.name).join(', ')}`);
-    const tweaked = cats.filter((c) => { const o = c.id && S.cats.find((x) => x.id === c.id); return o && (o.name !== c.name || o.target !== c.target); });
+    const tweaked = cats.filter((c) => { const o = c.id && S.cats.find((x) => x.id === c.id); return o && (o.name !== c.name || (+o.target || 0) !== (+c.target || 0)); });
     if (tweaked.length) parts.push(`updated ${tweaked.map((c) => c.name).join(', ')}`);
     if (f.hh.some((h) => h.people.some((p) => !p.name.trim()))) { busy = false; return err('Every guest needs a name.'); }
     const g = guestChanges(S.households, f.hh);
@@ -700,12 +701,12 @@ function rsvpOps(O, D, isNew, hid) {
       if (!o) return ops.push({ op: 'person.add', hid, person: p });
       const fields = {};
       if (p.name !== o.name) fields.name = p.name;
-      if (p.status !== o.status) fields.status = p.status;
-      if (p.kid !== o.kid) fields.kid = p.kid;
+      if ((p.status || '') !== (o.status || '')) fields.status = p.status;
+      if (!!p.kid !== !!o.kid) fields.kid = !!p.kid;
       if (Object.keys(fields).length) ops.push({ op: 'person.set', hid, pid: p.id, fields });
     });
     O.people.filter((o) => !D.people.some((p) => p.id === o.id)).forEach((o) => ops.push({ op: 'person.remove', hid, pid: o.id }));
-    if (D.note !== O.note) ops.push({ op: 'household.note', hid, note: D.note });
+    if ((D.note || '') !== (O.note || '')) ops.push({ op: 'household.note', hid, note: D.note });
   }
   D.dishes.forEach((d) => {
     const o = O.dishes.find((x) => x.id === d.id);
@@ -745,11 +746,9 @@ async function commitRsvp() {
   } catch (e) { err(e.message); } finally { busy = false; }
 }
 function updateText(lines) {
-  const T = tally(), go = `${pl(T.families, 'family', 'families')}, ${T.going} going (${pl(T.adults, 'adult')}, ${pl(T.kids, 'kid')})`, nd = needed();
-  const head = lines?.length ? `${me || 'Someone'} updated ${S.event.title}:\n${lines.map((t) => '• ' + t[0].toUpperCase() + t.slice(1)).join('\n')}` : `${S.event.title}, where things stand:`;
-  const W = T.waiting.map((h) => (h.people.length > 1 ? `${h.people[0].name}’s family` : h.people[0].name));
-  const need = nd.map((c) => `${c.left} ${c.left === 1 && !c.name.includes('&') ? c.name.toLowerCase().replace(/s$/, '') : c.name.toLowerCase()}`).join(', ');
-  return `${head}\n\nNow ${go} · ${pl(S.dishes.length, 'dish', 'dishes')}\nStill needed: ${need || 'nothing, all covered'}${W.length ? `\nNo reply yet: ${W.join(', ')}` : ''}\n\nSee event details here:\n${eventLink(S.id)}`;
+  // Only what this save changed. Nothing carries over from earlier saves.
+  const L = (lines || []).map((t) => '• ' + t[0].toUpperCase() + t.slice(1));
+  return `${me || 'Someone'} updated ${S.event.title}:\n${L.join('\n')}\n\nSee event details here:\n${eventLink(S.id)}`;
 }
 function openShare(lines) { open({ type: 'share', lines }); }
 
