@@ -353,8 +353,7 @@ const VIEWS = {
           : `<div class="note-box">Guest list from the saved event: <b>${esc(names.join(', '))}</b><br><button type="button" class="recent" id="replLists" style="margin:4px 0 0;padding:4px 0">Replace with a different list</button></div>`;
       })() : ''}
       <div class="chips" id="flists"><button type="button" class="chip newchip" id="newListF">+ New guest list</button>${listChips(f, true)}</div>
-      <p class="sub" id="invSum" style="margin:8px 0 0">${inviteSummary(f, edit)}</p>
-      <div class="linksrow"><button type="button" class="recent" id="manageLists" style="margin-top:6px">Manage guest lists</button></div>` : ''}
+      <p class="sub" id="invSum" style="margin:8px 0 0">${inviteSummary(f, edit)}</p>` : ''}
       <div class="lbl">Type of get-together</div>
       <div class="typerow">${EVENT_TYPES.map(([k, l]) => `<button type="button" data-ficon="${k}" aria-pressed="${f.icon === k}">${logo(k)}<span>${esc(l)}</span></button>`).join('')}</div>
       <label class="f${need && !e.title ? ' pick' : ''}" for="eTitle" id="eTitleL">Event name${miss(e.title, 'add one')}<input id="eTitle" value="${esc(e.title)}" placeholder="e.g. ${esc(typeLabel(f.icon))} at Nana’s" maxlength="120"></label>
@@ -370,10 +369,7 @@ const VIEWS = {
       <p class="sub" style="margin:0 0 8px">Changes here are for this event only. Saved guest lists aren’t changed.</p>
       <div id="gHH">${guestRowsHTML()}</div>
       <button type="button" class="plus" id="gAddHH">+ Add a household</button>
-      ${P && lists().length ? `<div class="lbl" style="margin-top:16px">Add from a saved guest list</div>
-      <p class="sub" style="margin:0 0 8px">Adds anyone on that list who isn’t on this event yet.</p>
-      <div class="chips">${lists().map((l) => `<button type="button" class="chip" data-glist="${esc(l.id)}">+ ${esc(l.name)}</button>`).join('')}</div>` : ''}
-      ${P ? '<div class="linksrow"><button type="button" class="recent" id="saveAsList" style="margin-top:10px">Save these guests as a guest list</button></div>' : ''}` : ''}
+` : ''}
       <p class="err" id="eErr"></p>
       ${tp ? `<div class="tpl-sum"><div id="tplSum"></div>
         <div class="tpl-save" id="tplSave" hidden>
@@ -1049,8 +1045,6 @@ document.addEventListener('click', async (e) => {
     if (ds.step !== undefined) { const c = f.cats[+ds.step]; c.target = Math.max(0, Math.min(20, (c.target || 0) + (+ds.delta))); $('catRows').innerHTML = catRowsHTML(); return; }
     if (ds.flist) { const i = f.lists.indexOf(ds.flist); i < 0 ? f.lists.push(ds.flist) : f.lists.splice(i, 1); t.setAttribute('aria-pressed', f.lists.includes(ds.flist)); $('invSum').textContent = inviteSummary(f, view.mode === 'edit'); return; }
     if (t.id === 'newListF') { captureEv(); return openList(null, view); }
-    if (t.id === 'manageLists') { captureEv(); return open({ type: 'lists', back: view }); }
-    if (t.id === 'saveAsList') { captureEv(); return listFromEvent(view, f.hh || S.households); }
     if (t.id === 'addCat') { f.cats.push({ id: null, name: '', target: 0 }); $('catRows').innerHTML = catRowsHTML(); document.querySelector('#catRows .cr:last-child input').focus(); return; }
     if (t.id === 'eSave') return saveEvent();
     if (f.hh) {
@@ -1060,14 +1054,6 @@ document.addEventListener('click', async (e) => {
       if (ds.gpkid) { const [a, b] = ix(ds.gpkid); f.hh[a].people[b].kid = !f.hh[a].people[b].kid; return redrawGuests(); }
       if (ds.gpadd !== undefined) { const inp = $('gpAdd' + ds.gpadd), v = inp.value.trim(); if (!v) return inp.focus(); f.hh[+ds.gpadd].people.push({ id: uid(), name: v, status: 'pending', kid: false }); redrawGuests(); return $('gpAdd' + ds.gpadd)?.focus(); }
       if (t.id === 'gAddHH') { f.hh.push({ id: uid(), note: '', people: [] }); redrawGuests(); return $('gpAdd' + (f.hh.length - 1))?.focus(); }
-      if (ds.glist) {
-        const add = fromLists([ds.glist], f.hh);
-        add.joins.forEach((j) => f.hh.find((h) => h.id === j.hid)?.people.push(...j.people));
-        f.hh.push(...add);
-        if (!f.lists.includes(ds.glist)) f.lists.push(ds.glist);
-        const n = add.flatMap((h) => h.people).length + add.joins.reduce((k, j) => k + j.people.length, 0);
-        redrawGuests(); return snack(n ? `Added ${pl(n, 'person', 'people')}. Tap ✓ to save.` : 'Everyone on that list is already on this event');
-      }
     }
   }
   if (ds.icon) {
