@@ -244,6 +244,8 @@ function msgBlock(txt, closeLabel = 'Not now') {
     <div class="links"><button type="button" class="danger" data-close>${closeLabel}</button><button type="button" class="danger" id="copy">Copy text</button></div>`;
 }
 
+// Marks the first person in a household: they reply for everyone in it.
+const RC = '<span class="rc">RSVP contact</span>';
 const VIEWS = {
   redeem() {
     return head('Welcome', false, 'family') + `<p class="sub">This sets up the organiser’s planner on this device. You can open this link on each of your devices.</p>
@@ -282,7 +284,7 @@ const VIEWS = {
     const title = view.isNew || h === mine() ? 'Your RSVP' : `${(h || D).people[0]?.name || 'This'}’s RSVP`;
     return ehead(title, 'rsvp', 'Save RSVP') + `<p class="sub">Make your changes, then tap ✓ to save or ✕ to cancel. Anyone in the family can update this.</p>
       <div class="lbl">Who’s coming</div>
-      ${D.people.map((p) => `<div class="p">
+      ${D.people.map((p, i) => `<div class="p">${i === 0 ? RC : ''}
         <button type="button" class="rmx" data-rmp="${esc(p.id)}" aria-label="Remove ${esc(p.name)}">${RMX}</button>
         <input aria-label="Name" value="${esc(p.name)}" data-rename="${esc(p.id)}" maxlength="60">
         <button type="button" class="kid" data-kid="${esc(p.id)}" aria-pressed="${p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button>
@@ -433,7 +435,7 @@ const VIEWS = {
     return ehead(view.isNew ? 'New guest list' : 'Edit guest list', 'family', 'Save guest list') + `<p class="sub">Group people by household so each family can reply together. Tap ✓ to save or ✕ to cancel.</p>
       <label class="f" for="lName">List name<input id="lName" value="${esc(L.name)}" placeholder="e.g. My family, Annual potluck" maxlength="120"></label>
       ${L.households.map((hh, hi) => `<div class="hh"><div class="hhh"><span>Household ${hi + 1}</span><button type="button" class="danger" data-rmhh="${hi}">Remove</button></div>
-        ${hh.map((p, pi) => `<div class="lp"><button type="button" class="rmx" data-rmlp="${hi}:${pi}" aria-label="Remove ${esc(p.name || 'person')}">${RMX}</button><input data-lpname="${hi}:${pi}" value="${esc(p.name)}" placeholder="Name" aria-label="Name" maxlength="60"><button type="button" class="kid" data-lpkid="${hi}:${pi}" aria-pressed="${!!p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button></div>`).join('')}
+        ${hh.map((p, pi) => `<div class="lp">${pi === 0 ? RC : ''}<button type="button" class="rmx" data-rmlp="${hi}:${pi}" aria-label="Remove ${esc(p.name || 'person')}">${RMX}</button><input data-lpname="${hi}:${pi}" value="${esc(p.name)}" placeholder="Name" aria-label="Name" maxlength="60"><button type="button" class="kid" data-lpkid="${hi}:${pi}" aria-pressed="${!!p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button></div>`).join('')}
         <div class="add"><input id="lpAdd${hi}" data-lpaddin="${hi}" placeholder="Add a person" aria-label="Add a person" maxlength="60"><button type="button" data-lpadd="${hi}">Add</button></div></div>`).join('')}
       <button type="button" class="plus" id="addHH">+ Add a household</button>
       <p class="err" id="lErr"></p>
