@@ -265,9 +265,8 @@ function syncRsvp() {
   rsvpFor(mine()?.id || null, false);
 }
 function renderNeed() {
-  const nd = needed();
   $('need').innerHTML = `<div class="seg two" role="group" aria-label="Dishes"><button type="button" data-dv="need" aria-pressed="${!menuOpen}">Still needed</button><button type="button" data-dv="menu" aria-pressed="${menuOpen}">Full menu</button></div>` +
-    (menuOpen ? menuHTML() : (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>') + '<p class="nhint">Select a category to bring a dish. Nothing is saved until you tap <b>Send RSVP</b>.</p>');
+    '<p class="nhint">Select a category to bring a dish. Nothing is saved until you tap <b>Send RSVP</b>.</p>' + menuHTML(!menuOpen);
 }
 function renderRsvp() {
   syncRsvp();
@@ -390,12 +389,17 @@ function redraw(first) {
 }
 const backOrClose = () => (view?.back ? open(view.back) : close());
 // The full menu opens in place, under the categories; it never takes you to another screen.
-function menuHTML() {
+// One list of categories. "Still needed" is the same list, filtered to the categories that still need dishes.
+// Tapping a category opens the dish form for it, on this page.
+function menuHTML(onlyNeeded) {
   const all = viewDishes();
-  return '<div class="menu" id="menuList">' + S.cats.map((c) => {
-    const ds = all.filter((d) => d.cat === c.id), l = c.target - ds.length;
-    return `<h3><span>${esc(c.name)}</span><span>${!c.target ? '' : l > 0 ? l + ' needed' : 'covered'}</span></h3><ul>${ds.map((d) => `<li><span>${esc(d.title)}${d.unsent ? ' <em class="ns">not sent yet</em>' : ''}</span><span>${esc(d.by)}</span></li>`).join('') || '<li><span style="color:var(--faint)">Nothing yet</span><span></span></li>'}</ul>`;
-  }).join('') + '</div>';
+  const cats = S.cats.map((c) => ({ c, ds: all.filter((d) => d.cat === c.id) })).map((x) => ({ ...x, l: x.c.target - x.ds.length }))
+    .filter((x) => !onlyNeeded || (x.c.target && x.l > 0));
+  if (!cats.length) return '<div class="done">Everything’s covered</div>';
+  return '<div class="menu" id="menuList">' + cats.map(({ c, ds, l }) =>
+    `<button type="button" class="mcat" data-need="${esc(c.id)}"><span class="mn">${esc(c.name)}</span><span class="ml">${!c.target ? '' : l > 0 ? l + ' needed' : 'covered'}</span><span class="mp" aria-hidden="true">+</span></button>` +
+    (ds.length ? `<ul>${ds.map((d) => `<li><span>${esc(d.title)}${d.unsent ? ' <em class="ns">not sent yet</em>' : ''}</span><span>${esc(d.by)}</span></li>`).join('')}</ul>` : '')
+  ).join('') + '</div>';
 }
 const isEditView = () => view && ['h', 'ev', 'dish', 'list', 'tpl'].includes(view.type);
 const rctx = () => ({ hid: view.hid, isNew: view.isNew, draft: view.draft, orig: view.orig, inline: view.inline });
