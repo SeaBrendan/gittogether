@@ -204,7 +204,7 @@ function render() {
   // To-do flag: hollow until this household has sent an RSVP, filled once it has.
   const mh = mine(), sent = !!(mh && mh.people.some((x) => x.status && x.status !== 'pending'));
   $('guide').className = 'guide' + (sent ? ' done' : ' todo');
-  $('guide').innerHTML = (sent ? FLAG_DONE : FLAG_TODO) + `<span>${sent ? 'Your RSVP has been sent. You can change it any time, then tap <b>Send RSVP</b> again.' : 'Review the event details, choose your RSVP, then tap <b>Send RSVP</b>.'}</span>`;
+  $('guide').innerHTML = (sent ? FLAG_DONE : FLAG_TODO) + `<span>${sent ? 'Your RSVP has been sent. You can change it any time, then tap <b>Send RSVP</b> again.' : 'Review the event details, choose your RSVP, then tap <b>Send RSVP</b>. Nothing will be saved until you tap <b>Send RSVP</b>.'}</span>`;
   // Dishes signed up against what the event asks for.
   const goal = S.cats.reduce((n, c) => n + (c.target || 0), 0);
   const got = S.cats.reduce((n, c) => n + (c.target ? Math.min(c.target, S.dishes.filter((d) => d.cat === c.id).length) : 0), 0);
@@ -220,7 +220,7 @@ function render() {
   $('stats').innerHTML = `<span class="n">${T.going}</span><span class="l">going</span><span class="r"><b class="fig">${pl(T.families, 'family', 'families')}</b> · <b class="fig">${pl(T.adults, 'adult')}</b> · <b class="fig">${pl(T.kids, 'kid')}</b></span><span class="r">${T.maybe} maybe · ${pl(S.dishes.length, 'dish', 'dishes')}${T.waiting.length ? ` · waiting on ${pl(T.waiting.length, 'family', 'families')}` : ''}</span>`;
   const nd = needed();
   $('need').innerHTML = `<div class="h"><span>Still needed</span><button type="button" id="menuBtn">Full menu</button></div>` +
-    (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>');
+    (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>' + '<p class="nhint">Select a category to bring a dish. Nothing is saved until you tap <b>Send RSVP</b>.</p>';
   const my = mine();
   const waitingH = T.waiting;
   // YOU sits next to the person this device belongs to (or the RSVP contact if the name isn't listed).
