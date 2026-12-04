@@ -170,8 +170,7 @@ function render() {
   $('accBtn').hidden = !(has && S.access?.creator);
   if (has) $('accBtn').textContent = `Who can edit: ${S.lock ? (S.pin ? 'only me and co-planners' : 'only me') : 'anyone invited'}`;
   $('coBtn').hidden = !(has && P && S.coOn && !S.access?.creator && !S.access?.co);
-  $('kindLabel').textContent = has ? typeLabel(S.icon) : 'GitTogether';
-  $('kindPage').textContent = has ? 'Event page' : 'Planner';
+  $('kindBox').hidden = has; $('evTitle').hidden = !has;
   for (const id of ['listsBtn2', 'tplsBtn2']) $(id).hidden = !P;
   $('plannerBtn2').hidden = !isOwner();
   $('pnameBtn').hidden = !P || has;
@@ -202,6 +201,15 @@ function render() {
   document.title = E.title;
   $('mainBtn').hidden = true;
   $('evTitle').textContent = E.title;
+  // To-do flag: hollow until this household has sent an RSVP, filled once it has.
+  const mh = mine(), sent = !!(mh && mh.people.some((x) => x.status && x.status !== 'pending'));
+  $('guide').className = 'guide' + (sent ? ' done' : ' todo');
+  $('guide').innerHTML = (sent ? FLAG_DONE : FLAG_TODO) + `<span>${sent ? 'Your RSVP has been sent. You can change it any time, then tap <b>Send RSVP</b> again.' : 'Review the event details, choose your RSVP, then tap <b>Send RSVP</b>.'}</span>`;
+  // Dishes signed up against what the event asks for.
+  const goal = S.cats.reduce((n, c) => n + (c.target || 0), 0);
+  const got = S.cats.reduce((n, c) => n + (c.target ? Math.min(c.target, S.dishes.filter((d) => d.cat === c.id).length) : 0), 0);
+  $('evDish').hidden = !goal && !S.dishes.length;
+  $('evDish').innerHTML = `${goal ? `<b>${got} of ${goal}</b> dishes assigned` : `<b>${S.dishes.length}</b> ${S.dishes.length === 1 ? 'dish' : 'dishes'} signed up`}. Tap <b>Bring a dish</b> to sign up yourself or others.`;
   $('evWhen').textContent = [fmtWhen(E), E.place].filter(Boolean).join(' · ');
   const det = [E.host ? `Hosted by ${E.host}` : '', E.details].filter(Boolean).join('. ');
   $('evDetails').hidden = !det; $('evDetails').textContent = det;
@@ -234,6 +242,8 @@ function render() {
 
 // ---------- the RSVP on the event page ----------
 const rforBtn = (h) => `<button type="button" class="rfor" data-rfor="${esc(h.id)}">RSVP for ${esc(h.people.length > 1 ? `${h.people[0].name}’s household` : h.people[0]?.name || 'this household')}</button>`;
+const FLAG_TODO = '<svg viewBox="0 0 24 24" aria-label="Not sent yet"><path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
+const FLAG_DONE = '<svg viewBox="0 0 24 24" aria-label="Sent"><path d="M5 21V4m0 0h11l-2 4 2 4H5z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
 const THUMBS = [['going', '👍', 'Going'], ['no', '👎', 'Can’t go'], ['maybe', '❓', 'Maybe']];
 function rsvpFor(hid, other) {
   const h = hid && S.households.find((x) => x.id === hid);
