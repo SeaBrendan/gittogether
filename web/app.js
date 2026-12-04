@@ -213,7 +213,8 @@ function render() {
   const got = S.cats.reduce((n, c) => n + (c.target ? Math.min(c.target, S.dishes.filter((d) => d.cat === c.id).length) : 0), 0);
   $('evDish').hidden = !goal && !S.dishes.length;
   $('evDish').innerHTML = ICON_DISH + `<span>${goal ? `<b>${got} of ${goal}</b> dishes assigned` : `<b>${S.dishes.length}</b> ${S.dishes.length === 1 ? 'dish' : 'dishes'} signed up`}. Tap <b>Bring a dish</b> to sign up yourself or others.</span>`;
-  $('evWhen').textContent = [fmtWhen(E), E.place].filter(Boolean).join(' · ');
+  const wt = fmtWhen(E);
+  $('evWhen').innerHTML = (wt ? `<div class="evinv">${ICON_CAL}<span>${esc(wt)}</span></div>` : '') + (E.place ? `<div class="evinv">${ICON_HOUSE}<span>${esc(E.place)}</span></div>` : '');
   const det = [E.host ? `Hosted by ${E.host}` : '', E.details].filter(Boolean).join('. ');
   $('evDetails').hidden = !det; $('evDetails').textContent = det;
   const invP = S.households.reduce((n, h) => n + h.people.length, 0);
@@ -243,6 +244,8 @@ function render() {
 // ---------- the RSVP on the event page ----------
 const rforBtn = (h) => `<button type="button" class="rfor" data-rfor="${esc(h.id)}">RSVP for ${esc(h.people.length > 1 ? `${h.people[0].name}’s household` : h.people[0]?.name || 'this household')}</button>`;
 const ICON_PEOPLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="9" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M17 14.5c2.4.3 4 2.2 4 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const ICON_CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const ICON_HOUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5L12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_DISH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h18a9 9 0 0 1-18 0z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 9c0-1.5 1-1.5 1-3M12 9c0-1.5 1-1.5 1-3M16 9c0-1.5 1-1.5 1-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const FLAG_TODO = '<svg viewBox="0 0 24 24" aria-label="Not sent yet"><path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
 const FLAG_DONE = '<svg viewBox="0 0 24 24" aria-label="Sent"><path d="M5 21V4m0 0h11l-2 4 2 4H5z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
@@ -263,8 +266,8 @@ function syncRsvp() {
 }
 function renderNeed() {
   const nd = needed();
-  $('need').innerHTML = `<div class="h"><span>Still needed</span><button type="button" id="menuBtn" aria-expanded="${menuOpen}">${menuOpen ? 'Hide full menu' : 'Full menu'}</button></div>` +
-    (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>') + '<p class="nhint">Select a category to bring a dish. Nothing is saved until you tap <b>Send RSVP</b>.</p>' + (menuOpen ? menuHTML() : '');
+  $('need').innerHTML = `<div class="seg two" role="group" aria-label="Dishes"><button type="button" data-dv="need" aria-pressed="${!menuOpen}">Still needed</button><button type="button" data-dv="menu" aria-pressed="${menuOpen}">Full menu</button></div>` +
+    (menuOpen ? menuHTML() : (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>') + '<p class="nhint">Select a category to bring a dish. Nothing is saved until you tap <b>Send RSVP</b>.</p>');
 }
 function renderRsvp() {
   syncRsvp();
@@ -1104,7 +1107,7 @@ document.addEventListener('click', async (e) => {
   if (ds.cancel !== undefined) return cancelEdit();
   if (ds.ok !== undefined) return view.type === 'ev' ? (view.mode === 'tpl' ? saveTplForm() : saveEvent()) : view.type === 'list' ? saveList() : view.type === 'tpl' ? saveTpl() : commitRsvp();
   if (ds.back !== undefined) return view.toPage ? close() : view.back ? open(view.back) : open({ ...rctx(), type: 'h' });
-  if (t.id === 'menuBtn') { menuOpen = !menuOpen; return render(); }
+  if (t.dataset && t.dataset.dv) { menuOpen = t.dataset.dv === 'menu'; return renderNeed(); }
   if (t.id === 'retryLoad') { location.reload(); return; }
   if (t.id === 'eventLogo') return S && canEdit() ? open({ type: 'icons' }) : null;
   if (t.id === 'coBtn') return open({ type: 'copin' });
