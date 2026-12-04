@@ -96,7 +96,10 @@ function tally() {
     waiting: S.households.filter((h) => h.people.length && h.people.every((p) => p.status === 'pending')),
   };
 }
-const needed = () => S.cats.map((c) => ({ ...c, left: c.target - S.dishes.filter((d) => d.cat === c.id).length })).filter((c) => c.target && c.left > 0);
+// Dishes as this person sees them: everyone's sent dishes, with their own unsent changes applied (marked unsent).
+const viewDishes = () => (!R || R.eid !== S.id) ? S.dishes : S.dishes.filter((d) => d.hid !== R.hid)
+  .concat(R.draft.dishes.map((d) => ({ ...d, unsent: !R.orig.dishes.some((o) => JSON.stringify(o) === JSON.stringify(d)) })));
+const needed = () => { const all = viewDishes(); return S.cats.map((c) => ({ ...c, left: c.target - all.filter((d) => d.cat === c.id).length })).filter((c) => c.target && c.left > 0); };
 const when = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' hr ago' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); };
 
 // ---------- logos ----------
@@ -218,9 +221,6 @@ function render() {
   $('meBtn').innerHTML = me ? `You're <b>${esc(me)}</b> · change` : '<b>Who are you?</b>';
   const T = tally();
   $('stats').innerHTML = `<span class="n">${T.going}</span><span class="l">going</span><span class="r"><b class="fig">${pl(T.families, 'family', 'families')}</b> · <b class="fig">${pl(T.adults, 'adult')}</b> · <b class="fig">${pl(T.kids, 'kid')}</b></span><span class="r">${T.maybe} maybe · ${pl(S.dishes.length, 'dish', 'dishes')}${T.waiting.length ? ` · waiting on ${pl(T.waiting.length, 'family', 'families')}` : ''}</span>`;
-  const nd = needed();
-  $('need').innerHTML = `<div class="h"><span>Still needed</span><button type="button" id="menuBtn" aria-expanded="${menuOpen}">${menuOpen ? 'Hide full menu' : 'Full menu'}</button></div>` +
-    (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>') + '<p class="nhint">Select a category to bring a dish. Nothing is saved until you tap <b>Send RSVP</b>.</p>' + (menuOpen ? menuHTML() : '');
   const my = mine();
   const waitingH = T.waiting;
   // YOU sits next to the person this device belongs to (or the RSVP contact if the name isn't listed).
@@ -261,6 +261,11 @@ function syncRsvp() {
   if (R && R.eid === S.id && R.other && S.households.some((h) => h.id === R.hid)) return rsvpFor(R.hid, true);
   rsvpFor(mine()?.id || null, false);
 }
+function renderNeed() {
+  const nd = needed();
+  $('need').innerHTML = `<div class="h"><span>Still needed</span><button type="button" id="menuBtn" aria-expanded="${menuOpen}">${menuOpen ? 'Hide full menu' : 'Full menu'}</button></div>` +
+    (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>') + '<p class="nhint">Select a category to bring a dish. Nothing is saved until you tap <b>Send RSVP</b>.</p>' + (menuOpen ? menuHTML() : '');
+}
 function renderRsvp() {
   syncRsvp();
   const D = R.draft, dirty = rDirty();
@@ -289,6 +294,7 @@ function renderRsvp() {
   $('myDishes').innerHTML = `<div class="lbl" style="margin-top:18px">${R.other ? 'This household is bringing' : 'You’re bringing'}</div>` +
     (D.dishes.map((d) => `<button type="button" class="mydish" data-rd="${esc(d.id)}"><div class="t">${esc(d.title)}</div><div class="m">${esc([catName(d.cat), d.desc, d.by ? 'from ' + d.by : ''].filter(Boolean).join(' · '))}</div></button>`).join('') || '<p class="sub" style="margin:4px 0 0">Nothing yet. Tap a category above, or add a dish.</p>') +
     `<button type="button" class="plus" id="rAddDish">+ Add a dish</button>`;
+  renderNeed();
 }
 // Adding or changing a dish happens right here in Bring a dish. Nothing is sent until Send RSVP.
 function dishFormHTML() {
@@ -382,9 +388,10 @@ function redraw(first) {
 const backOrClose = () => (view?.back ? open(view.back) : close());
 // The full menu opens in place, under the categories; it never takes you to another screen.
 function menuHTML() {
+  const all = viewDishes();
   return '<div class="menu" id="menuList">' + S.cats.map((c) => {
-    const ds = S.dishes.filter((d) => d.cat === c.id), l = c.target - ds.length;
-    return `<h3><span>${esc(c.name)}</span><span>${!c.target ? '' : l > 0 ? l + ' needed' : 'covered'}</span></h3><ul>${ds.map((d) => `<li><span>${esc(d.title)}</span><span>${esc(d.by)}</span></li>`).join('') || '<li><span style="color:var(--faint)">Nothing yet</span><span></span></li>'}</ul>`;
+    const ds = all.filter((d) => d.cat === c.id), l = c.target - ds.length;
+    return `<h3><span>${esc(c.name)}</span><span>${!c.target ? '' : l > 0 ? l + ' needed' : 'covered'}</span></h3><ul>${ds.map((d) => `<li><span>${esc(d.title)}${d.unsent ? ' <em class="ns">not sent yet</em>' : ''}</span><span>${esc(d.by)}</span></li>`).join('') || '<li><span style="color:var(--faint)">Nothing yet</span><span></span></li>'}</ul>`;
   }).join('') + '</div>';
 }
 const isEditView = () => view && ['h', 'ev', 'dish', 'list', 'tpl'].includes(view.type);
