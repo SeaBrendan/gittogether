@@ -32,7 +32,7 @@ let S = null;                                      // the open event
 let me = store.get('potluck-me') || '';
 let view = null, flashId = null, busy = false, loadErr = '', loadFail = false;
 // The RSVP being filled in on the event page. Nothing is saved until Send RSVP.
-let R = null, openTab = '';   // '', 'who' or 'dish': one section at a time
+let R = null, openTab = '', menuOpen = false;   // '', 'who' or 'dish': one section at a time
 
 const eventLink = (id) => `${BASE}?e=${id}`;
 // Change the address bar without reloading (ignored where the browser doesn't allow it).
@@ -219,8 +219,8 @@ function render() {
   const T = tally();
   $('stats').innerHTML = `<span class="n">${T.going}</span><span class="l">going</span><span class="r"><b class="fig">${pl(T.families, 'family', 'families')}</b> · <b class="fig">${pl(T.adults, 'adult')}</b> · <b class="fig">${pl(T.kids, 'kid')}</b></span><span class="r">${T.maybe} maybe · ${pl(S.dishes.length, 'dish', 'dishes')}${T.waiting.length ? ` · waiting on ${pl(T.waiting.length, 'family', 'families')}` : ''}</span>`;
   const nd = needed();
-  $('need').innerHTML = `<div class="h"><span>Still needed</span><button type="button" id="menuBtn">Full menu</button></div>` +
-    (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>') + '<p class="nhint">Select a category to bring a dish. Nothing is saved until you tap <b>Send RSVP</b>.</p>';
+  $('need').innerHTML = `<div class="h"><span>Still needed</span><button type="button" id="menuBtn" aria-expanded="${menuOpen}">${menuOpen ? 'Hide full menu' : 'Full menu'}</button></div>` +
+    (nd.length ? `<div class="chips">${nd.map((c) => `<button type="button" class="chip" data-need="${esc(c.id)}">${esc(c.name)} <b>${c.left}</b></button>`).join('')}</div>` : '<div class="done">Everything’s covered</div>') + '<p class="nhint">Select a category to bring a dish. Nothing is saved until you tap <b>Send RSVP</b>.</p>' + (menuOpen ? menuHTML() : '');
   const my = mine();
   const waitingH = T.waiting;
   // YOU sits next to the person this device belongs to (or the RSVP contact if the name isn't listed).
@@ -380,6 +380,13 @@ function redraw(first) {
   if (view.type === 'ev') updTpl();
 }
 const backOrClose = () => (view?.back ? open(view.back) : close());
+// The full menu opens in place, under the categories; it never takes you to another screen.
+function menuHTML() {
+  return '<div class="menu" id="menuList">' + S.cats.map((c) => {
+    const ds = S.dishes.filter((d) => d.cat === c.id), l = c.target - ds.length;
+    return `<h3><span>${esc(c.name)}</span><span>${!c.target ? '' : l > 0 ? l + ' needed' : 'covered'}</span></h3><ul>${ds.map((d) => `<li><span>${esc(d.title)}</span><span>${esc(d.by)}</span></li>`).join('') || '<li><span style="color:var(--faint)">Nothing yet</span><span></span></li>'}</ul>`;
+  }).join('') + '</div>';
+}
 const isEditView = () => view && ['h', 'ev', 'dish', 'list', 'tpl'].includes(view.type);
 const rctx = () => ({ hid: view.hid, isNew: view.isNew, draft: view.draft, orig: view.orig, inline: view.inline });
 function fit() { const m = $('msg'); if (m) { m.style.height = 'auto'; m.style.height = (m.scrollHeight + 4) + 'px'; } }
@@ -557,10 +564,7 @@ const VIEWS = {
       <div class="icons">${EVENT_TYPES.map(([k, l]) => `<button type="button" data-icon="${k}" aria-pressed="${S.icon === k}">${logo(k)}<span>${esc(l)}</span></button>`).join('')}</div>`;
   },
   menu() {
-    return head('Full menu', false, 'menu') + '<div class="menu">' + S.cats.map((c) => {
-      const ds = S.dishes.filter((d) => d.cat === c.id), l = c.target - ds.length;
-      return `<h3><span>${esc(c.name)}</span><span>${!c.target ? '' : l > 0 ? l + ' needed' : 'covered'}</span></h3><ul>${ds.map((d) => `<li><span>${esc(d.title)}</span><span>${esc(d.by)}</span></li>`).join('') || '<li><span style="color:var(--faint)">Nothing yet</span><span></span></li>'}</ul>`;
-    }).join('') + '</div>';
+    return head('Full menu', false, 'menu') + menuHTML();
   },
   hist() {
     return head('Recent changes', false, 'hist') + '<ul class="hist">' + S.history.slice().reverse().map((e) => `<li><b>${esc(e.who)}</b> ${esc(e.text)}<small>${when(e.t)}</small></li>`).join('') + '</ul>';
@@ -1093,7 +1097,7 @@ document.addEventListener('click', async (e) => {
   if (ds.cancel !== undefined) return cancelEdit();
   if (ds.ok !== undefined) return view.type === 'ev' ? (view.mode === 'tpl' ? saveTplForm() : saveEvent()) : view.type === 'list' ? saveList() : view.type === 'tpl' ? saveTpl() : commitRsvp();
   if (ds.back !== undefined) return view.toPage ? close() : view.back ? open(view.back) : open({ ...rctx(), type: 'h' });
-  if (t.id === 'menuBtn') return open({ type: 'menu' });
+  if (t.id === 'menuBtn') { menuOpen = !menuOpen; return render(); }
   if (t.id === 'retryLoad') { location.reload(); return; }
   if (t.id === 'eventLogo') return S && canEdit() ? open({ type: 'icons' }) : null;
   if (t.id === 'coBtn') return open({ type: 'copin' });
