@@ -563,7 +563,8 @@ const VIEWS = {
       : stepbar(stepN, 'Fill in the event details', P ? 'Guests: pick a guest list below, or skip it and people add themselves when they RSVP.' : 'Guests add themselves when they RSVP from the link you send.');
     return ehead(tm ? 'Edit saved event' : edit ? 'Edit event' : 'New event', f.icon, tm ? 'Save saved event' : edit ? 'Save event changes' : tp ? `Create event from ${tp.name}` : 'Create event') + stepTop + intro + `
       ${edit && !f.acc ? `<div class="note-box" style="margin-bottom:16px"><b>Who can edit this event</b><br>${S.access && !S.access.planner ? 'This browser isn’t using your planner, so you’re treated as a guest here. Open the event from your planner’s Home screen to change who can edit it.' : 'Only the planner who made this event can change who can edit it.'}</div>` : ''}
-      ${f.acc ? `<div class="lbl" style="margin-top:4px">Who can edit this event?</div><div class="access" id="accRows" style="margin-bottom:20px">${accessHTML()}</div>` : ''}
+      ${f.acc ? `<div class="lbl" style="margin-top:4px">Who can edit this event?</div><div class="access" id="accRows" style="margin-bottom:12px">${accessHTML()}</div>` : ''}
+      ${edit ? `<button type="button" class="btn sec" id="evInvite" style="margin-bottom:20px">Invite the group</button>` : ''}
       ${P && !edit ? `<div class="lbl" style="margin-top:4px">${tm ? 'Guest lists to invite' : 'Who’s invited?'}</div>
       ${tp ? '' : `<p class="sub" style="margin:0 0 8px">${tm ? 'Everyone on these lists is added to each new event as “no reply yet”.' : 'Optional. Pick saved lists and those families can just tap their names to reply.'}</p>`}
       ${tp ? (() => {
@@ -613,7 +614,7 @@ const VIEWS = {
       ${lists().length ? `<div class="lbl big">Start from a saved guest list</div><p class="sub" style="margin:0 0 8px">Fills in who’s invited. You add the event details.</p>${lists().map((l) => card('data-uselist', l.id, 'family', l.name, listSize(l))).join('')}` : ''}`;
   },
   invite() {
-    return head('Invite the group', false, 'share') + (view.step ? stepbar(view.step, 'Send the invite to your WhatsApp group', 'Your event is set up. Guests reply from the link in this message.') : '') + (view.note ? `<div class="note-box">${esc(view.note)}</div>` : '') + `<p class="sub">Your event is ready. Send this to your family WhatsApp group so everyone can RSVP. Pick the group in WhatsApp and tap Send.</p>` + msgBlock(inviteText());
+    return head('Invite the group', !!view.back, 'share') + (view.step ? stepbar(view.step, 'Send the invite to your WhatsApp group', 'Your event is set up. Guests reply from the link in this message.') : '') + (view.note ? `<div class="note-box">${esc(view.note)}</div>` : '') + `<p class="sub">${view.back ? 'Send' : 'Your event is ready. Send'} this to your family WhatsApp group so everyone can RSVP. Pick the group in WhatsApp and tap Send.</p>` + msgBlock(inviteText(), view.back ? 'Back to Edit event' : 'Not now');
   },
   share() {
     return head('Tell the group?', false, 'share') + `<p class="sub">Saved. Send a quick update so everyone in the WhatsApp group knows what changed. Edit the message if you like, then pick the group and tap Send.</p>` + msgBlock(updateText(view.lines));
@@ -1161,7 +1162,7 @@ document.addEventListener('click', async (e) => {
   if (t.id === 'retryLoad') { location.reload(); return; }
   if (t.id === 'eventLogo') return S && canEdit() ? open({ type: 'icons' }) : null;
   if (t.id === 'coBtn') return open({ type: 'copin' });
-  if (t.id === 'waGo') { setTimeout(() => { if (view && view.type !== 'planner') close(); }, 400); return; }
+  if (t.id === 'waGo') { setTimeout(() => { if (view && view.type !== 'planner') backOrClose(); }, 400); return; }
   // Switch between events and the home screen without reloading the page.
   if (t.classList.contains('home-ev') && !view) {
     e.preventDefault(); EID = new URL(t.href).searchParams.get('e'); go(eventLink(EID));
@@ -1338,6 +1339,7 @@ document.addEventListener('click', async (e) => {
     if (t.id === 'newListF') { captureEv(); return openList(null, view); }
     if (t.id === 'addCat') { f.cats.push({ id: null, name: '', target: 0 }); $('catRows').innerHTML = catRowsHTML(); document.querySelector('#catRows .cr:last-child input').focus(); return; }
     if (t.id === 'eSave') return saveEvent();
+    if (t.id === 'evInvite') { const dirty = evDirty(); captureEv(); return open({ type: 'invite', back: view, note: dirty ? 'You have changes in Edit event that aren’t saved yet. This invite shows the event as last saved. Save first if you want the new details in it.' : '' }); }
     if (f.hh) {
       const ix = (v) => v.split(':').map(Number);
       if (ds.ghrm !== undefined) { f.hh.splice(+ds.ghrm, 1); return redrawGuests(); }
