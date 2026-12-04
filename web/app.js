@@ -209,12 +209,12 @@ function render() {
   const goal = S.cats.reduce((n, c) => n + (c.target || 0), 0);
   const got = S.cats.reduce((n, c) => n + (c.target ? Math.min(c.target, S.dishes.filter((d) => d.cat === c.id).length) : 0), 0);
   $('evDish').hidden = !goal && !S.dishes.length;
-  $('evDish').innerHTML = `${goal ? `<b>${got} of ${goal}</b> dishes assigned` : `<b>${S.dishes.length}</b> ${S.dishes.length === 1 ? 'dish' : 'dishes'} signed up`}. Tap <b>Bring a dish</b> to sign up yourself or others.`;
+  $('evDish').innerHTML = ICON_DISH + `<span>${goal ? `<b>${got} of ${goal}</b> dishes assigned` : `<b>${S.dishes.length}</b> ${S.dishes.length === 1 ? 'dish' : 'dishes'} signed up`}. Tap <b>Bring a dish</b> to sign up yourself or others.</span>`;
   $('evWhen').textContent = [fmtWhen(E), E.place].filter(Boolean).join(' · ');
   const det = [E.host ? `Hosted by ${E.host}` : '', E.details].filter(Boolean).join('. ');
   $('evDetails').hidden = !det; $('evDetails').textContent = det;
   const invP = S.households.reduce((n, h) => n + h.people.length, 0);
-  $('evInv').hidden = !invP; $('evInv').innerHTML = `<b>${invP}</b> invited · ${pl(S.households.length, 'household')}`;
+  $('evInv').hidden = !invP; $('evInv').innerHTML = `${ICON_PEOPLE}<span><b>${invP}</b> invited · ${pl(S.households.length, 'household')}</span>`;
   $('meBtn').innerHTML = me ? `You're <b>${esc(me)}</b> · change` : '<b>Who are you?</b>';
   const T = tally();
   $('stats').innerHTML = `<span class="n">${T.going}</span><span class="l">going</span><span class="r"><b class="fig">${pl(T.families, 'family', 'families')}</b> · <b class="fig">${pl(T.adults, 'adult')}</b> · <b class="fig">${pl(T.kids, 'kid')}</b></span><span class="r">${T.maybe} maybe · ${pl(S.dishes.length, 'dish', 'dishes')}${T.waiting.length ? ` · waiting on ${pl(T.waiting.length, 'family', 'families')}` : ''}</span>`;
@@ -242,6 +242,8 @@ function render() {
 
 // ---------- the RSVP on the event page ----------
 const rforBtn = (h) => `<button type="button" class="rfor" data-rfor="${esc(h.id)}">RSVP for ${esc(h.people.length > 1 ? `${h.people[0].name}’s household` : h.people[0]?.name || 'this household')}</button>`;
+const ICON_PEOPLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="9" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M17 14.5c2.4.3 4 2.2 4 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const ICON_DISH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h18a9 9 0 0 1-18 0z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 9c0-1.5 1-1.5 1-3M12 9c0-1.5 1-1.5 1-3M16 9c0-1.5 1-1.5 1-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const FLAG_TODO = '<svg viewBox="0 0 24 24" aria-label="Not sent yet"><path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
 const FLAG_DONE = '<svg viewBox="0 0 24 24" aria-label="Sent"><path d="M5 21V4m0 0h11l-2 4 2 4H5z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
 const THUMBS = [['going', '👍', 'Going'], ['no', '👎', 'Can’t go'], ['maybe', '❓', 'Maybe']];
@@ -255,7 +257,7 @@ const rDirty = () => !!R && (R.isNew ? R.draft.people.some((p) => p.status !== '
   : JSON.stringify(R.draft) !== JSON.stringify(R.orig));
 function syncRsvp() {
   // Follow the server while nothing is typed in; keep unsent changes otherwise.
-  if (R && R.eid === S.id && rDirty()) { if (!R.isNew && !S.households.some((h) => h.id === R.hid)) R = null; else return; }
+  if (R && R.eid === S.id && (rDirty() || R.df || R.editing)) { if (!R.isNew && !S.households.some((h) => h.id === R.hid)) R = null; else return; }
   if (R && R.eid === S.id && R.other && S.households.some((h) => h.id === R.hid)) return rsvpFor(R.hid, true);
   rsvpFor(mine()?.id || null, false);
 }
@@ -267,19 +269,63 @@ function renderRsvp() {
   let body;
   if (!me && !R.other) body = `<p class="sub">First, tell us who you are.</p><button type="button" class="btn" id="rWho">Who are you?</button>`;
   else body = `${R.isNew ? '<p class="sub">You’re not on the guest list yet. Sending adds your household.</p>' : R.other ? '<p class="sub">You’re answering for this household. Anyone can.</p>' : ''}
-    ${D.people.map((p, i) => `<div class="rp"><span class="who">${esc(p.name)}${i === 0 ? CDOT : ''}${p.kid ? '<small>Child</small>' : ''}</span>
-      <span class="thumbs" role="group" aria-label="${esc(p.name)}">${THUMBS.map(([v, e, l]) => `<button type="button" data-rs="${v}" data-rp="${esc(p.id)}" aria-pressed="${p.status === v}" aria-label="${esc(p.name)}: ${l}" title="${l}">${e}</button>`).join('')}</span></div>`).join('') || '<p class="sub">Nobody on this RSVP yet.</p>'}
+    ${D.people.map((p, i) => `<div class="rp${R.editing ? ' ed' : ''}">${R.editing ? `<span class="nmf">${i === 0 ? CDOT : CGAP}<input data-rname="${esc(p.id)}" value="${esc(p.name)}" aria-label="Name" maxlength="60"></span>` : `<span class="who">${esc(p.name)}${i === 0 ? CDOT : ''}${p.kid ? '<small>Child</small>' : ''}</span>`}
+      <span class="thumbs" role="group" aria-label="${esc(p.name)}">${THUMBS.map(([v, e, l]) => `<button type="button" data-rs="${v}" data-rp="${esc(p.id)}" aria-pressed="${p.status === v}" aria-label="${esc(p.name)}: ${l}" title="${l}">${e}</button>`).join('')}</span>
+      ${R.editing ? `<span class="redit"><button type="button" class="kid" data-rkid="${esc(p.id)}" aria-pressed="${!!p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button><button type="button" class="kid rrm" data-rrm="${esc(p.id)}" aria-label="Take ${esc(p.name || 'this person')} off this RSVP">Remove</button></span>` : ''}</div>`).join('') || '<p class="sub">Nobody on this RSVP yet.</p>'}
+    ${R.editing ? `<div class="add"><input id="rAddName" placeholder="Add someone" aria-label="Add a person" maxlength="60"><button type="button" id="rAddGo">Add</button></div>
+      <label class="f" for="rNote" style="margin:12px 0 4px">Note<textarea id="rNote" placeholder="Allergies, arriving late…" maxlength="300">${esc(D.note)}</textarea></label>
+      ${R.isNew ? '' : '<div class="rmore"><button type="button" class="danger" id="rRemove">Remove from event</button></div>'}` : ''}
     <p class="rkey">👍 Going · 👎 Can’t go · ❓ Maybe</p>
-    ${D.dishes.length ? `<p class="sub" style="margin-top:8px">Bringing: <b>${esc(D.dishes.map((d) => d.title).join(', '))}</b></p>` : ''}
-    <div class="rmore"><button type="button" id="rMore">Add people, children or a note</button>${R.other ? '<button type="button" id="rMine">Back to my RSVP</button>' : ''}</div>`;
+    ${D.note && !R.editing ? `<p class="sub" style="margin-top:6px">Note: ${esc(D.note)}</p>` : ''}
+    ${D.dishes.length ? `<p class="sub" style="margin-top:6px">Bringing: <b>${esc(D.dishes.map((d) => d.title).join(', '))}</b></p>` : ''}
+    <div class="rmore"><button type="button" id="rMore" aria-expanded="${!!R.editing}">${R.editing ? 'Hide people and note options' : 'Add people, children or a note'}</button>${R.other ? '<button type="button" id="rMine">Back to my RSVP</button>' : ''}</div>`;
   $('rsvpBox').innerHTML = `<div class="rh"><h2>${esc(title)}</h2></div>${body}
     ${dirty ? '<p class="unsent">Not sent yet. Tap Send RSVP when you’re ready.</p>' : ''}<p class="err" id="rErr"></p>`;
   $('sendRsvp').classList.toggle('dirty', dirty);
+  $('resetRsvp').disabled = !dirty;
   $('whoSec').hidden = openTab !== 'who'; $('dishSec').hidden = openTab !== 'dish';
   $('whoTab').setAttribute('aria-pressed', openTab === 'who'); $('dishTab').setAttribute('aria-pressed', openTab === 'dish');
+  $('dishForm').innerHTML = R.df ? dishFormHTML() : '';
   $('myDishes').innerHTML = `<div class="lbl" style="margin-top:18px">${R.other ? 'This household is bringing' : 'You’re bringing'}</div>` +
     (D.dishes.map((d) => `<button type="button" class="mydish" data-rd="${esc(d.id)}"><div class="t">${esc(d.title)}</div><div class="m">${esc([catName(d.cat), d.desc, d.by ? 'from ' + d.by : ''].filter(Boolean).join(' · '))}</div></button>`).join('') || '<p class="sub" style="margin:4px 0 0">Nothing yet. Tap a category above, or add a dish.</p>') +
     `<button type="button" class="plus" id="rAddDish">+ Add a dish</button>`;
+}
+// Adding or changing a dish happens right here in Bring a dish. Nothing is sent until Send RSVP.
+function dishFormHTML() {
+  const f = R.df, D = R.draft, people = D.people.map((p) => p.name).filter(Boolean);
+  return `<div class="dform" id="dform"><div class="lbl" style="margin-top:0">${f.did ? 'Change this dish' : 'Add a dish'}</div>
+    <label class="f" for="dfCat">Category<select id="dfCat"><option value="" ${f.cat ? '' : 'selected'} disabled>Choose…</option>${S.cats.map((c) => `<option value="${esc(c.id)}" ${f.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="f" for="dfTitle">Dish<input id="dfTitle" value="${esc(f.title)}" placeholder="e.g. Trifle" maxlength="100"></label>
+    <label class="f" for="dfDesc">Description<textarea id="dfDesc" placeholder="Optional: what’s in it, allergens, how much" maxlength="500">${esc(f.desc)}</textarea></label>
+    <label class="f" for="dfBy">From<select id="dfBy">${people.map((n) => `<option ${n === f.by ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__all" ${f.by === '__all' ? 'selected' : ''}>The whole household</option></select></label>
+    <p class="err" id="dfErr"></p>
+    <button type="button" class="btn" id="dfAdd">${f.did ? 'Update' : 'Add'} <span class="wn">(won’t send yet)</span></button>
+    <div class="rmore" style="justify-content:space-between"><button type="button" id="dfCancel">${f.did ? 'Leave it as it was' : 'Don’t add a dish'}</button>${f.did ? '<button type="button" class="danger" id="dfRemove">Remove this dish</button>' : ''}</div></div>`;
+}
+function openDishForm(extra) {
+  if (!R.draft.people.length) return rErr(me ? 'Add at least one person first.' : 'Tell us who you are first.');
+  const d = extra.did && R.draft.dishes.find((x) => x.id === extra.did);
+  const by = d ? (R.draft.people.some((p) => p.name === d.by) ? d.by : '__all') : (R.draft.people.some((p) => p.name === me) ? me : R.draft.people[0].name);
+  R.df = { did: d ? d.id : null, cat: d ? d.cat : extra.cat || '', title: d ? d.title : '', desc: d ? d.desc || '' : '', by };
+  if (openTab !== 'dish') openTab = 'dish';
+  renderRsvp();
+  setTimeout(() => { try { $('dform').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} ($('dfCat').value ? $('dfTitle') : $('dfCat')).focus({ preventScroll: true }); }, 50);
+}
+function saveDishForm() {
+  const f = R.df, D = R.draft;
+  if (!f.cat) return void ($('dfErr').textContent = 'Pick a category.');
+  if (!f.title.trim()) return void ($('dfErr').textContent = 'What are you bringing?');
+  const by = f.by === '__all' ? D.people.map((p) => p.name).join(' & ') : f.by;
+  const vals = { cat: f.cat, title: f.title.trim(), desc: f.desc.trim(), by };
+  const d = f.did && D.dishes.find((x) => x.id === f.did);
+  if (d) Object.assign(d, vals); else D.dishes.push({ id: uid(), ...vals });
+  R.df = null; renderRsvp(); snack(d ? 'Updated. Not sent yet.' : 'Added. Not sent yet.');
+}
+function resetRsvp() {
+  if (!rDirty()) return;
+  confirmBox('Reset your RSVP?', 'Your changes that haven’t been sent will be cleared, and the RSVP goes back to what was last sent.', 'Reset RSVP', () => {
+    const other = R.other, hid = R.hid; R = null; if (other) rsvpFor(hid, true); render(); snack('RSVP reset');
+  });
 }
 function rErr(m) { const e = $('rErr'); if (!e) return snack(m); e.textContent = m; try { $('rsvpBox').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} }
 function leaveRsvp(then) {
@@ -318,6 +364,7 @@ window.addEventListener('beforeunload', (e) => { if (S && rDirty()) { e.preventD
 function open(v) { view = v; redraw(true); }
 // True while the person is typing in a window, so background refreshes leave it alone.
 const typing = () => { const a = document.activeElement; return !!(a && a.closest && a.closest('.sheet') && a.matches('input,textarea,select')); };
+const typingOnPage = () => { const a = document.activeElement; return !!(a && a.closest && a.closest('#eventBody') && a.matches('input,textarea,select')); };
 function close() {
   if (view?.type === 'who' && S && me) { const a = askedMap(); a[S.id] = me.toLowerCase(); store.set('potluck-asked', JSON.stringify(a)); }
   view = null; $('layer').innerHTML = '';
@@ -867,11 +914,13 @@ async function send(ops, text) {
   S = doc; remember(S); render();
   return doc;
 }
-function removeWholeRsvp() {
-  const hid = view.hid, names = view.orig.people.map((x) => x.name).join(', ');
+function removeWholeRsvp(hid = view?.hid, ppl = view?.orig?.people) {
+  // Takes the household off the event (with its dishes). Saved guest lists aren't changed.
+  if (!hid && R) { hid = R.hid; ppl = R.orig.people; }
+  const names = ppl.map((x) => x.name).join(', '), errEl = () => $('hErr') || $('rErr');
   return confirmBox('Remove from event?', `${names} will be taken off this event completely, along with what they’re bringing. Saved guest lists aren’t changed.`, 'Remove from event', async () => {
     const l = `removed ${names} from the event`;
-    try { await send([{ op: 'household.remove', hid }], l); close(); openShare([l]); } catch (err) { $('hErr').textContent = err.message; }
+    try { await send([{ op: 'household.remove', hid }], l); if (view) close(); R = null; render(); openShare([l]); } catch (err) { const e = errEl(); if (e) e.textContent = err.message; else snack(err.message); }
   });
 }
 async function commitRsvp() {
@@ -1248,12 +1297,20 @@ document.addEventListener('click', async (e) => {
     if (t.id === 'sendRsvp') return sendRsvp();
     if (t.id === 'whoTab') return toggleSec('who');
     if (t.id === 'dishTab') return toggleSec('dish');
-    if (t.id === 'rMore') return open({ type: 'h', inline: true, hid: R.isNew ? null : R.hid, isNew: R.isNew, draft: clone(R.draft), orig: clone(R.draft) });
+    if (t.id === 'rMore') { R.editing = !R.editing; return renderRsvp(); }
+    if (ds.rrm) { R.draft.people = R.draft.people.filter((x) => x.id !== ds.rrm); return renderRsvp(); }
+    if (ds.rkid) { const q = R.draft.people.find((x) => x.id === ds.rkid); q.kid = !q.kid; return renderRsvp(); }
+    if (t.id === 'rAddGo') { const v = $('rAddName').value.trim(); if (!v) return $('rAddName').focus(); R.draft.people.push({ id: uid(), name: v, status: 'pending', kid: false }); renderRsvp(); return $('rAddName').focus(); }
+    if (t.id === 'rRemove') return removeWholeRsvp(R.hid, R.orig.people);
+    if (t.id === 'resetRsvp') return resetRsvp();
+    if (t.id === 'dfAdd') return saveDishForm();
+    if (t.id === 'dfCancel') { R.df = null; return renderRsvp(); }
+    if (t.id === 'dfRemove') { R.draft.dishes = R.draft.dishes.filter((x) => x.id !== R.df.did); R.df = null; renderRsvp(); return snack('Removed. Not sent yet.'); }
     if (t.id === 'rMine') return leaveRsvp(() => { R = null; render(); try { $('rsvpBox').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} });
     if (ds.rfor) return leaveRsvp(() => { rsvpFor(ds.rfor, ds.rfor !== mine()?.id); render(); try { $('rsvpBox').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} });
-    if (ds.need) return dishForm({ cat: ds.need });
-    if (ds.rd) return dishForm({ did: ds.rd });
-    if (t.id === 'rAddDish') return dishForm({});
+    if (ds.need) return openDishForm({ cat: ds.need });
+    if (ds.rd) return openDishForm({ did: ds.rd });
+    if (t.id === 'rAddDish') return openDishForm({});
   }
   if (ds.need) return myRsvp(ds.need);
   if (ds.pick !== undefined) return pick(ds.pick);
@@ -1290,6 +1347,12 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('input', (e) => {
   const x = e.target;
+  if (R && !view) {
+    if (x.dataset.rname) { const q = R.draft.people.find((p) => p.id === x.dataset.rname); if (q) q.name = x.value; return; }
+    if (x.id === 'rNote') { R.draft.note = x.value; return; }
+    if (R.df && x.id === 'dfTitle') { R.df.title = x.value; return; }
+    if (R.df && x.id === 'dfDesc') { R.df.desc = x.value; return; }
+  }
   if (view?.type === 'planner' && x.id === 'pWho') view.who = x.value;
   if (view?.type === 'planner' && x.id === 'pContact') view.contact = x.value;
   if (view?.type === 'tpl' && x.id === 'tName') view.draft.name = x.value;
@@ -1304,6 +1367,7 @@ document.addEventListener('input', (e) => {
   if (x.id === 'msg') { fit(); $('waGo').href = waLink(x.value); }
 });
 document.addEventListener('change', (e) => {
+  if (R && R.df && !view && (e.target.id === 'dfCat' || e.target.id === 'dfBy')) { R.df[e.target.id === 'dfCat' ? 'cat' : 'by'] = e.target.value; return; }
   if (view?.type !== 'h') return;
   const D = view.draft, x = e.target;
   if (x.dataset.rename) { const q = D.people.find((p) => p.id === x.dataset.rename), v = x.value.trim(); if (v && v !== q.name) { D.dishes.forEach((d) => { if (d.by === q.name) d.by = v; }); q.name = v; } else x.value = q.name; }
@@ -1318,6 +1382,7 @@ document.addEventListener('keydown', (e) => {
   if (x.dataset.gpaddin !== undefined) { e.preventDefault(); document.querySelector(`[data-gpadd="${x.dataset.gpaddin}"]`)?.click(); }
   if (x.dataset.lpaddin !== undefined) { e.preventDefault(); document.querySelector(`[data-lpadd="${x.dataset.lpaddin}"]`)?.click(); }
   if (x.id === 'newName') { e.preventDefault(); $('newGo')?.click(); }
+  if (x.id === 'rAddName') { e.preventDefault(); $('rAddGo')?.click(); }
 });
 
 // ---------- start up and stay fresh ----------
@@ -1341,7 +1406,7 @@ async function refresh() {
   try {
     const doc = await api('GET', `/api/events/${S.id}`);
     $('offline').innerHTML = '';
-    if (doc.v !== S.v) { S = doc; remember(S); render(); if (view && !view.form && !isEditView() && !typing()) redraw(); }
+    if (doc.v !== S.v) { S = doc; remember(S); if (typingOnPage()) return; render(); if (view && !view.form && !isEditView() && !typing()) redraw(); }
   } catch (e) { if (e.status === 0) $('offline').innerHTML = '<div class="offline">You’re offline. Changes from others will show when you reconnect.</div>'; }
 }
 async function boot() {
