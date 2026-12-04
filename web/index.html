@@ -279,6 +279,8 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
 .thx-ev .lbl{font-size:14px}
 .thx-ev a{display:block;padding:8px 0;border-bottom:1px solid var(--win-line);color:var(--ink);text-decoration:none}
 .thx-ev a span{display:block;color:var(--soft);font-size:14px}
+.evbox{margin:16px 0 4px;padding:14px 16px;border:2px solid var(--win-line);border-radius:16px;background:var(--win-field)}
+.evbox .me{margin-top:14px}
 .kid.rrm{color:light-dark(#c92a2a,#ff8787)}
 .rp.ed .nmf{flex:1 1 140px;display:flex;align-items:center}
 .rp.ed .nmf input{border:0;border-bottom:1px solid var(--win-line);border-radius:0;background:none;padding:6px 0}
@@ -345,11 +347,13 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
     <div id="eventHead" hidden>
       <div class="whorow" id="whoRow"><span class="wtxt" id="meName"></span><button type="button" class="wbtn" id="meBtn">Change user</button></div>
       <div class="guide" id="guide"></div>
+      <div class="evbox" id="evBox">
       <div class="when" id="evWhen"></div>
       <p class="evdet evinv" id="evInv" hidden></p>
       <p class="evdet evinv" id="evDish" hidden></p>
       <p class="evdet evinv" id="evDetails" hidden></p>
       <div class="me"><button type="button" class="editev" id="editEvBtn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Edit event</button><button type="button" class="editev" id="coBtn" hidden>Co-planner</button><button type="button" class="editev" id="resetRsvp" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Reset RSVP</button></div>
+      </div>
     </div>
     <div id="welcome">
       <h1 id="wTitle">Loading…</h1>
