@@ -77,7 +77,10 @@ function remember(doc) {
 }
 
 // ---------- event helpers ----------
-const catName = (id) => S?.cats.find((c) => c.id === id)?.name || '';
+// Every event offers an "Other" category for dishes that don't fit, unless the planner already made one.
+const OTHER = { id: 'other', name: 'Other', target: 0 };
+const allCats = () => (!S ? [] : S.cats.some((c) => /^other$/i.test(c.name.trim())) && !S.dishes.some((d) => d.cat === OTHER.id) ? S.cats : S.cats.concat(OTHER));
+const catName = (id) => allCats().find((c) => c.id === id)?.name || '';
 const people = () => (S ? S.households.flatMap((h) => h.people) : []);
 const mine = () => (me && S ? S.households.find((h) => h.people.some((p) => p.name.toLowerCase() === me.toLowerCase())) : null);
 function fmtWhen(e) {
@@ -216,10 +219,11 @@ function render() {
   const wt = fmtWhen(E);
   $('evWhen').innerHTML = (wt ? `<div class="evinv">${ICON_CAL}<span>${esc(wt)}</span></div>` : '') + (E.place ? `<div class="evinv">${ICON_HOUSE}<span>${esc(E.place)}</span></div>` : '');
   const det = [E.host ? `Hosted by ${E.host}` : '', E.details].filter(Boolean).join('. ');
-  $('evDetails').hidden = !det; $('evDetails').textContent = det;
+  $('evDetails').hidden = !det; $('evDetails').innerHTML = det ? ICON_INFO + `<span>${esc(det)}</span>` : '';
   const invP = S.households.reduce((n, h) => n + h.people.length, 0);
   $('evInv').hidden = !invP; $('evInv').innerHTML = `${ICON_PEOPLE}<span><b>${invP}</b> invited · ${pl(S.households.length, 'household')}</span>`;
-  $('meBtn').innerHTML = me ? `You're <b>${esc(me)}</b> · change` : '<b>Who are you?</b>';
+  $('meName').innerHTML = me ? `Responding as <b>${esc(me)}</b>` : 'Responding as: <b>not chosen yet</b>';
+  $('meBtn').textContent = me ? 'Change user' : 'Choose who you are';
   const T = tally();
   $('stats').innerHTML = `<span class="n">${T.going}</span><span class="l">going</span><span class="r"><b class="fig">${pl(T.families, 'family', 'families')}</b> · <b class="fig">${pl(T.adults, 'adult')}</b> · <b class="fig">${pl(T.kids, 'kid')}</b></span><span class="r">${T.maybe} maybe · ${pl(S.dishes.length, 'dish', 'dishes')}${T.waiting.length ? ` · waiting on ${pl(T.waiting.length, 'family', 'families')}` : ''}</span>`;
   const my = mine();
@@ -246,6 +250,7 @@ const rforBtn = (h) => `<button type="button" class="rfor" data-rfor="${esc(h.id
 const ICON_PEOPLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="9" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M17 14.5c2.4.3 4 2.2 4 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const ICON_CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const ICON_HOUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5L12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICON_INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.3" fill="currentColor"/></svg>';
 const ICON_DISH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h18a9 9 0 0 1-18 0z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 9c0-1.5 1-1.5 1-3M12 9c0-1.5 1-1.5 1-3M16 9c0-1.5 1-1.5 1-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const FLAG_TODO = '<svg viewBox="0 0 24 24" aria-label="Not sent yet"><path d="M5 21V4m0 0h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
 const FLAG_DONE = '<svg viewBox="0 0 24 24" aria-label="Sent"><path d="M5 21V4m0 0h11l-2 4 2 4H5z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>';
@@ -302,7 +307,7 @@ function renderRsvp() {
 function dishFormHTML() {
   const f = R.df, D = R.draft, people = D.people.map((p) => p.name).filter(Boolean);
   return `<div class="dform" id="dform"><div class="lbl" style="margin-top:0">${f.did ? 'Change this dish' : 'Add a dish'}</div>
-    <label class="f" for="dfCat">Category<select id="dfCat"><option value="" ${f.cat ? '' : 'selected'} disabled>Choose…</option>${S.cats.map((c) => `<option value="${esc(c.id)}" ${f.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label class="f" for="dfCat">Category<select id="dfCat"><option value="" ${f.cat ? '' : 'selected'} disabled>Choose…</option>${allCats().map((c) => `<option value="${esc(c.id)}" ${f.cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
     <label class="f" for="dfTitle">Dish<input id="dfTitle" value="${esc(f.title)}" placeholder="e.g. Trifle" maxlength="100"></label>
     <label class="f" for="dfDesc">Description<textarea id="dfDesc" placeholder="Optional: what’s in it, allergens, how much" maxlength="500">${esc(f.desc)}</textarea></label>
     <label class="f" for="dfBy">From<select id="dfBy">${people.map((n) => `<option ${n === f.by ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="__all" ${f.by === '__all' ? 'selected' : ''}>The whole household</option></select></label>
@@ -393,8 +398,8 @@ const backOrClose = () => (view?.back ? open(view.back) : close());
 // Tapping a category opens the dish form for it, on this page.
 function menuHTML(onlyNeeded) {
   const all = viewDishes();
-  const cats = S.cats.map((c) => ({ c, ds: all.filter((d) => d.cat === c.id) })).map((x) => ({ ...x, l: x.c.target - x.ds.length }))
-    .filter((x) => !onlyNeeded || (x.c.target && x.l > 0));
+  const cats = allCats().map((c) => ({ c, ds: all.filter((d) => d.cat === c.id) })).map((x) => ({ ...x, l: x.c.target - x.ds.length }))
+    .filter((x) => (x.c !== OTHER || x.ds.length) && (!onlyNeeded || (x.c.target && x.l > 0)));
   if (!cats.length) return '<div class="done">Everything’s covered</div>';
   return '<div class="menu" id="menuList">' + cats.map(({ c, ds, l }) =>
     `<button type="button" class="mcat" data-need="${esc(c.id)}"><span class="mn">${esc(c.name)}</span><span class="ml">${!c.target ? '' : l > 0 ? l + ' needed' : 'covered'}</span><span class="mp" aria-hidden="true">+</span></button>` +
@@ -491,7 +496,7 @@ const VIEWS = {
     const by = d?.by || (D.people.some((p) => p.name === me) ? me : D.people[0]?.name || me);
     const cat = d?.cat || view.cat;
     return head(d ? 'Edit dish' : 'Add a dish', true, 'dish') + `
-      <label class="f" for="dc">Category<select id="dc"><option value="" ${cat ? '' : 'selected'} disabled>Choose…</option>${S.cats.map((c) => `<option value="${esc(c.id)}" ${cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="f" for="dc">Category<select id="dc"><option value="" ${cat ? '' : 'selected'} disabled>Choose…</option>${allCats().map((c) => `<option value="${esc(c.id)}" ${cat === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
       <label class="f" for="dt">Dish<input id="dt" value="${esc(d?.title || '')}" placeholder="e.g. Trifle" maxlength="100"></label>
       <label class="f" for="dd">Description<textarea id="dd" placeholder="Optional: what’s in it, allergens, how much" maxlength="500">${esc(d?.desc || '')}</textarea></label>
       <label class="f" for="db">From<select id="db">${D.people.map((p) => `<option ${p.name === by ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}<option value="__all">The whole household</option></select></label>

@@ -267,6 +267,11 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
 .when .evinv{margin-top:6px}
 .when .evinv:first-child{margin-top:0}
 .seg.two{grid-template-columns:1fr 1fr;margin-bottom:14px}
+.whorow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 0 14px;padding:10px 12px 10px 16px;border:2px solid var(--win-line);border-radius:16px;background:var(--win-field)}
+.whorow .wtxt,.whorow .wbtn{font-size:19px;line-height:1.3;color:var(--ink)}
+.whorow .wtxt{min-width:0;overflow-wrap:anywhere}
+.whorow .wtxt b{font-weight:700}
+.whorow .wbtn{flex:none;font-family:inherit;font-weight:600;padding:10px 16px;border-radius:12px;border:1.5px solid var(--win-line);background:var(--win-fill);cursor:pointer;min-height:44px}
 .kid.rrm{color:light-dark(#c92a2a,#ff8787)}
 .rp.ed .nmf{flex:1 1 140px;display:flex;align-items:center}
 .rp.ed .nmf input{border:0;border-bottom:1px solid var(--win-line);border-radius:0;background:none;padding:6px 0}
@@ -331,12 +336,13 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
   <div class="pad">
     <div class="top"><div class="brand"><button type="button" class="logobtn" id="eventLogo" aria-label="Change the event icon"></button><span class="kind" id="kindBox"><span id="kindLabel">GitTogether</span><b id="kindPage">Planner</b></span><h1 class="toptitle" id="evTitle" hidden></h1></div><a class="homebtn" id="homeLink" href="./" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5L12 4l9 7.5M5.5 9.5V20h5v-6h3v6h5V9.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg>Home</a></div>
     <div id="eventHead" hidden>
+      <div class="whorow" id="whoRow"><span class="wtxt" id="meName"></span><button type="button" class="wbtn" id="meBtn">Change user</button></div>
       <div class="guide" id="guide"></div>
       <div class="when" id="evWhen"></div>
-      <p class="evdet" id="evDetails" hidden></p>
       <p class="evdet evinv" id="evInv" hidden></p>
       <p class="evdet evinv" id="evDish" hidden></p>
-      <div class="me"><button type="button" class="ghost" id="meBtn"></button><button type="button" class="editev" id="editEvBtn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Edit event</button><button type="button" class="editev" id="coBtn" hidden>Co-planner</button><button type="button" class="editev" id="resetRsvp" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Reset RSVP</button></div>
+      <p class="evdet evinv" id="evDetails" hidden></p>
+      <div class="me"><button type="button" class="editev" id="editEvBtn"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>Edit event</button><button type="button" class="editev" id="coBtn" hidden>Co-planner</button><button type="button" class="editev" id="resetRsvp" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Reset RSVP</button></div>
     </div>
     <div id="welcome">
       <h1 id="wTitle">Loading…</h1>

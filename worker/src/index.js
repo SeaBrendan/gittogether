@@ -64,6 +64,8 @@ function vDish(d) {
     title: text(d.title, LIMITS.dish, 'Dish', true), desc: text(d.desc, LIMITS.desc, 'Description'), by: text(d.by, LIMITS.by, 'From', true),
   };
 }
+// Every event also accepts dishes under a built-in "Other" category.
+const OTHER_CAT = 'other';
 function vCats(cats) {
   if (!Array.isArray(cats) || !cats.length) bad('Add at least one food category');
   if (cats.length > LIMITS.cats) bad(`At most ${LIMITS.cats} categories`);
@@ -192,7 +194,7 @@ export function applyOps(doc, ops) {
       case 'dish.add': {
         const d = vDish(o.dish);
         if (!H(d.hid)) break;
-        if (!doc.cats.some((c) => c.id === d.cat)) bad('That food category no longer exists');
+        if (d.cat !== OTHER_CAT && !doc.cats.some((c) => c.id === d.cat)) bad('That food category no longer exists');
         if (!doc.dishes.some((x) => x.id === d.id)) {
           if (doc.dishes.length >= LIMITS.dishes) bad('This event has too many dishes');
           doc.dishes.push(d);
@@ -203,7 +205,7 @@ export function applyOps(doc, ops) {
         const d = doc.dishes.find((x) => x.id === o.id);
         if (!d) break;
         const m = vDish({ ...d, ...(o.fields || {}), id: d.id, hid: d.hid });
-        if (!doc.cats.some((c) => c.id === m.cat)) bad('That food category no longer exists');
+        if (m.cat !== OTHER_CAT && !doc.cats.some((c) => c.id === m.cat)) bad('That food category no longer exists');
         Object.assign(d, { cat: m.cat, title: m.title, desc: m.desc, by: m.by });
         break;
       }

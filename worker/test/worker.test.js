@@ -322,3 +322,14 @@ test('the organiser has the creator’s controls on every event; others see whet
   const guest = await call('GET', `/api/events/${ev.data.id}`);
   assert.equal(guest.data.access.planner, false); assert.equal(guest.data.access.creator, false);
 });
+
+test('every event accepts dishes under the built-in Other category; unknown categories are still refused', async () => {
+  const ok = await owner();
+  const ev = await call('POST', '/api/events', { event: { title: 'BBQ' }, cats: CATS, households: [{ id: 'h1', note: '', people: [person('p1', 'Aoife')] }] }, ok);
+  const eid = ev.data.id;
+  const add = (cat, id) => call('POST', `/api/events/${eid}/ops`, { ops: [{ op: 'dish.add', dish: { id, hid: 'h1', cat, title: 'Napkins', desc: '', by: 'Aoife' } }] });
+  assert.equal((await add('other', 'd1')).status, 200);
+  assert.equal((await add('nope', 'd2')).status, 400);
+  const doc = (await call('GET', `/api/events/${eid}`)).data;
+  assert.deepEqual(doc.dishes.map((d) => d.cat), ['other']);
+});
