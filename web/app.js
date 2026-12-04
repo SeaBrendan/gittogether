@@ -32,7 +32,7 @@ let S = null;                                      // the open event
 let me = store.get('potluck-me') || '';
 let view = null, flashId = null, busy = false, loadErr = '', loadFail = false;
 // The RSVP being filled in on the event page. Nothing is saved until Send RSVP.
-let R = null, openTab = '', menuOpen = false;   // '', 'who' or 'dish': one section at a time
+let R = null, openTab = '', menuOpen = false, thanks = false;   // '', 'who' or 'dish': one section at a time
 
 const eventLink = (id) => `${BASE}?e=${id}`;
 // Change the address bar without reloading (ignored where the browser doesn't allow it).
@@ -159,6 +159,13 @@ function approvalsHTML() {
   return `<div class="approve"><div class="lbl" style="margin-top:0">Waiting for your approval</div>` + reqs.map((d) => `<div class="dev"><span class="t">${esc(d.who)}</span><span class="m">${esc(d.label)} · ${esc(ago(d.at))}</span>
     <span class="acts"><button type="button" class="tog2 yes" data-dact="approve" data-pid="${esc(d.pid)}" data-did="${esc(d.id)}">Approve</button><button type="button" class="tog2" data-dact="deny" data-pid="${esc(d.pid)}" data-did="${esc(d.id)}">Deny</button></span></div>`).join('') + '</div>';
 }
+function thanksHTML() {
+  let visited = []; try { visited = JSON.parse(store.get('potluck-visited')) || []; } catch {}
+  const here = { id: S.id, title: S.event.title, date: S.event.date, time: S.event.time };
+  const all = [here, ...(P?.events || []), ...visited].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i);
+  return `<div class="thx"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7.5 12.5l3 3 6-6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><h2>Thanks for your response!</h2></div>
+    <div class="thx-ev"><div class="lbl">Your events</div>${all.map((e) => `<a href="${esc(eventLink(e.id))}" ${e.id === S.id ? 'data-here' : ''}>${esc(e.title)}<span>${esc(fmtWhen(e) || 'No date yet')}${e.id === S.id ? ' · change your RSVP' : ''}</span></a>`).join('')}</div>`;
+}
 function homeEventsHTML() {
   let visited = []; try { visited = JSON.parse(store.get('potluck-visited')) || []; } catch {}
   const all = [...(P?.events || []), ...visited].filter((e, i, a) => a.findIndex((x) => x.id === e.id) === i);
@@ -170,6 +177,9 @@ function homeEventsHTML() {
 function render() {
   const has = !!S;
   $('eventHead').hidden = !has; $('eventBody').hidden = !has; $('welcome').hidden = has;
+  // After Send RSVP: a simple thank-you screen, with small links to this person's events at the bottom.
+  $('thanks').hidden = !(has && thanks);
+  if (has && thanks) { $('eventHead').hidden = true; $('eventBody').hidden = true; $('thanks').innerHTML = thanksHTML(); }
   $('eventLogo').innerHTML = logo(has ? S.icon : 'potluck') + (has && canEdit() ? PENCIL : '');
   $('eventLogo').disabled = !has || !canEdit();
   $('editEvBtn').hidden = !canEdit();
@@ -322,7 +332,7 @@ function openDishForm(extra) {
   R.df = { did: d ? d.id : null, cat: d ? d.cat : extra.cat || '', title: d ? d.title : '', desc: d ? d.desc || '' : '', by };
   if (openTab !== 'dish') openTab = 'dish';
   renderRsvp();
-  setTimeout(() => { try { $('dform').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} ($('dfCat').value ? $('dfTitle') : $('dfCat')).focus({ preventScroll: true }); }, 50);
+  setTimeout(() => { if (!$('dform')) return; try { $('dform').scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch {} ($('dfCat').value ? $('dfTitle') : $('dfCat')).focus({ preventScroll: true }); }, 50);
 }
 function saveDishForm() {
   const f = R.df, D = R.draft;
@@ -364,7 +374,7 @@ async function sendRsvp() {
     const renamedMe = myName && D.people.find((p) => p.id === myName.id);
     if (renamedMe && renamedMe.name !== me) { me = renamedMe.name; store.set('potluck-me', me); }
     const other = R.other; R = null; if (other) rsvpFor(hid, true);
-    flashId = hid; render(); openShare(lines);
+    flashId = hid; render(); openShare(lines); view.thanks = true;
   } catch (e) { rErr(e.message); } finally { busy = false; $('sendRsvp').disabled = false; }
 }
 function toggleSec(k) {
@@ -380,8 +390,11 @@ const typing = () => { const a = document.activeElement; return !!(a && a.closes
 const typingOnPage = () => { const a = document.activeElement; return !!(a && a.closest && a.closest('#eventBody') && a.matches('input,textarea,select')); };
 function close() {
   if (view?.type === 'who' && S && me) { const a = askedMap(); a[S.id] = me.toLowerCase(); store.set('potluck-asked', JSON.stringify(a)); }
+  const th = view?.thanks;
   view = null; $('layer').innerHTML = '';
+  if (th) showThanks(true);
 }
+function showThanks(on) { thanks = on; render(); try { document.querySelector('.app').scrollTop = 0; } catch {} }
 function redraw(first) {
   if (!view) return;
   if (view.form && !first) return; // never rebuild a form someone is typing in
@@ -1111,6 +1124,7 @@ document.addEventListener('click', async (e) => {
   if (e.target.id === 'scrim') { const ok = downOnScrim; downOnScrim = false; if (!ok || isEditView() || view?.form) return; return backOrClose(); }
   if (e.target.closest('.cwrap')) return;
   const t = e.target.closest('button,a'); if (!t) return;
+  if (t.hasAttribute('data-here')) { e.preventDefault(); return showThanks(false); }
   const ds = t.dataset;
   if (ds.close !== undefined) return backOrClose();
   if (ds.cancel !== undefined) return cancelEdit();

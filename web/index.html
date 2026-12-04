@@ -272,6 +272,13 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
 .whorow .wtxt{min-width:0;overflow-wrap:anywhere}
 .whorow .wtxt b{font-weight:700}
 .whorow .wbtn{flex:none;font-family:inherit;font-weight:600;padding:10px 16px;border-radius:12px;border:1.5px solid var(--win-line);background:var(--win-fill);cursor:pointer;min-height:44px}
+.thx{display:grid;justify-items:center;text-align:center;gap:14px;padding:56px 8px 40px}
+.thx svg{width:64px;height:64px;color:var(--accent)}
+.thx h2{margin:0;font-size:34px;line-height:1.2;font-weight:700}
+.thx-ev{margin-top:24px;font-size:15px}
+.thx-ev .lbl{font-size:14px}
+.thx-ev a{display:block;padding:8px 0;border-bottom:1px solid var(--win-line);color:var(--ink);text-decoration:none}
+.thx-ev a span{display:block;color:var(--soft);font-size:14px}
 .kid.rrm{color:light-dark(#c92a2a,#ff8787)}
 .rp.ed .nmf{flex:1 1 140px;display:flex;align-items:center}
 .rp.ed .nmf input{border:0;border-bottom:1px solid var(--win-line);border-radius:0;background:none;padding:6px 0}
@@ -355,6 +362,7 @@ textarea.msg{display:block;font-size:17px;line-height:1.45;min-height:120px;over
       <button type="button" class="recent" id="pasteBtn" hidden>Have a planner link? Paste it here</button>
       <div id="homeEvents"></div>
     </div>
+    <div id="thanks" hidden></div>
     <div id="eventBody" hidden>
       <section class="rsvp" id="rsvpBox"></section>
       <div class="actbar" id="actbar">
