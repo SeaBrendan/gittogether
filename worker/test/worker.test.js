@@ -333,3 +333,24 @@ test('every event accepts dishes under the built-in Other category; unknown cate
   const doc = (await call('GET', `/api/events/${eid}`)).data;
   assert.deepEqual(doc.dishes.map((d) => d.cat), ['other']);
 });
+
+test('households can be reordered without touching RSVPs or dishes; locked events only let planners reorder', async () => {
+  const ok = await owner();
+  const hh = ['h1', 'h2', 'h3'].map((h, i) => ({ id: h, note: '', people: [person('p' + i, 'Name' + i)] }));
+  const ev = await call('POST', '/api/events', { event: { title: 'Brunch' }, cats: CATS, households: hh }, ok);
+  const eid = ev.data.id;
+  await call('POST', `/api/events/${eid}/ops`, { ops: [{ op: 'dish.add', dish: { id: 'd1', hid: 'h3', cat: ev.data.cats[0].id, title: 'Ham', desc: '', by: 'Name2' } }] });
+  const r = await call('POST', `/api/events/${eid}/ops`, { ops: [{ op: 'household.order', ids: ['h1', 'h3', 'h2'] }] });
+  assert.equal(r.status, 200);
+  const doc = (await call('GET', `/api/events/${eid}`)).data;
+  assert.deepEqual(doc.households.map((h) => h.id), ['h1', 'h3', 'h2']);
+  assert.equal(doc.households[1].people[0].status, 'going');
+  assert.equal(doc.dishes.length, 1);
+  // Not listed: keep their place after the listed ones.
+  await call('POST', `/api/events/${eid}/ops`, { ops: [{ op: 'household.order', ids: ['h2'] }] });
+  assert.deepEqual((await call('GET', `/api/events/${eid}`)).data.households.map((h) => h.id), ['h2', 'h1', 'h3']);
+  // Locked: a guest can't reorder, the creator can.
+  await call('POST', `/api/events/${eid}/ops`, { ops: [{ op: 'event.access', lock: true }] }, ok);
+  assert.equal((await call('POST', `/api/events/${eid}/ops`, { ops: [{ op: 'household.order', ids: ['h1'] }] })).status, 403);
+  assert.equal((await call('POST', `/api/events/${eid}/ops`, { ops: [{ op: 'household.order', ids: ['h1'] }] }, ok)).status, 200);
+});

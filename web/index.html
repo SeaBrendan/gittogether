@@ -131,7 +131,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .chip[aria-pressed=true]{background:var(--btn);color:var(--btn-ink);border-color:var(--btn)}
 .chip small{font-size:14px;opacity:.75;font-weight:500}
 .hh{border:1.5px solid var(--win-line);border-radius:16px;padding:4px 14px 2px;margin:0 0 12px;background:var(--win-field)}
-.hhh{display:flex;justify-content:space-between;align-items:center;font-size:15px;font-weight:600;color:var(--soft);padding-top:4px}
+.hhh{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:15px;font-weight:600;color:var(--soft);padding-top:4px}
+.hhact{display:flex;gap:14px;align-items:center}
+.hhact button{border:0;background:none;font:inherit;font-size:15px;color:var(--soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:8px 0}
+.hhact .danger{color:light-dark(#c92a2a,#ff8787)}
 .cdot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--contact);margin:0 0 0 6px;vertical-align:1px}
 .cdot.gap{visibility:hidden}
 .nmf{display:flex;align-items:center;gap:8px;min-width:0}.nmf .cdot{margin:0}.nmf input{flex:1;min-width:0}

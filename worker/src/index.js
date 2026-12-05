@@ -157,6 +157,14 @@ export function applyOps(doc, ops) {
         doc.dishes = doc.dishes.filter((d) => d.hid !== hid);
         break;
       }
+      case 'household.order': {
+        // Puts households in the given order. Any not listed keep their place after those that are.
+        if (!Array.isArray(o.ids) || o.ids.length > LIMITS.households) bad('Bad household order');
+        const ids = o.ids.map((x) => id(x, 'household id')), rank = new Map(ids.map((x, i) => [x, i]));
+        const listed = doc.households.filter((h) => rank.has(h.id)).sort((a, b) => rank.get(a.id) - rank.get(b.id));
+        doc.households = listed.concat(doc.households.filter((h) => !rank.has(h.id)));
+        break;
+      }
       case 'household.note': {
         const h = H(id(o.hid, 'household id'));
         if (h) h.note = text(o.note, LIMITS.note, 'Note');
@@ -562,7 +570,7 @@ async function routeApi(req, env, store, path) {
     const { doc } = await update(store, K.event(r[1]), (d) => {
       before = { title: d.event.title, date: d.event.date };
       const acc = eventAccess(d, p), ops = Array.isArray(b.ops) ? b.ops : [];
-      if (!acc.edit && ops.some((o) => o?.op === 'event.set')) throw new HttpError(403, ONLY_PLANNERS);
+      if (!acc.edit && ops.some((o) => o?.op === 'event.set' || o?.op === 'household.order')) throw new HttpError(403, ONLY_PLANNERS);
       if (!acc.creator && ops.some((o) => o?.op === 'event.access' || o?.op === 'co.remove')) throw new HttpError(403, 'Only the planner who made this event can change who edits it.');
       applyOps(d, b.ops);
       d.v = (d.v || 0) + 1;

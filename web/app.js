@@ -789,7 +789,7 @@ function accessCheck(a) {
 function guestRowsHTML() {
   const hh = view.f.hh;
   if (!hh.length) return '<p class="sub">No one yet. People can still add themselves when they RSVP.</p>';
-  return CKEY + hh.map((h, hi) => `<div class="hh"><div class="hhh"><span>${h.people[0]?.name ? esc(h.people.length > 1 ? `${h.people[0].name}’s household` : h.people[0].name) : 'New household'}</span><button type="button" class="danger" data-ghrm="${hi}">Remove</button></div>
+  return CKEY + hh.map((h, hi) => `<div class="hh"><div class="hhh"><span>${h.people[0]?.name ? esc(h.people.length > 1 ? `${h.people[0].name}’s household` : h.people[0].name) : 'New household'}</span><span class="hhact">${hi > 0 ? `<button type="button" data-ghmv="${hi}:-1" aria-label="Move this household up">Move up</button>` : ''}${hi < hh.length - 1 ? `<button type="button" data-ghmv="${hi}:1" aria-label="Move this household down">Move down</button>` : ''}<button type="button" class="danger" data-ghrm="${hi}">Remove</button></span></div>
     ${h.people.map((p, pi) => `<div class="lp"><button type="button" class="rmx" data-gprm="${hi}:${pi}" aria-label="Remove ${esc(p.name || 'person')}">${RMX}</button><span class="nmf">${pi === 0 ? CDOT : CGAP}<input data-gpname="${hi}:${pi}" value="${esc(p.name)}" placeholder="Name" aria-label="Name" maxlength="60"></span><button type="button" class="kid" data-gpkid="${hi}:${pi}" aria-pressed="${!!p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button></div>`).join('')}
     <div class="add"><input id="gpAdd${hi}" data-gpaddin="${hi}" placeholder="Add a person" aria-label="Add a person" maxlength="60"><button type="button" data-gpadd="${hi}">Add</button></div></div>`).join('');
 }
@@ -810,6 +810,10 @@ function guestChanges(O, N) {
     });
   });
   O.filter((o) => !N.some((h) => h.id === o.id)).forEach((o) => { ops.push({ op: 'household.remove', hid: o.id }); parts.push(`removed ${fam(o)}`); });
+  // Order: only households that existed before and are still here; compare their relative order.
+  const kept = N.filter((h) => h.people.length && O.some((o) => o.id === h.id)).map((h) => h.id);
+  const before = O.filter((o) => kept.includes(o.id)).map((o) => o.id);
+  if (kept.join() !== before.join()) { ops.push({ op: 'household.order', ids: N.filter((h) => h.people.length).map((h) => h.id) }); parts.push('changed the order of the guest list'); }
   return { ops, parts };
 }
 function inviteText() {
@@ -1343,6 +1347,7 @@ document.addEventListener('click', async (e) => {
     if (f.hh) {
       const ix = (v) => v.split(':').map(Number);
       if (ds.ghrm !== undefined) { f.hh.splice(+ds.ghrm, 1); return redrawGuests(); }
+      if (ds.ghmv) { const [i, d] = ds.ghmv.split(':').map(Number), j = i + d; if (j < 0 || j >= f.hh.length) return; [f.hh[i], f.hh[j]] = [f.hh[j], f.hh[i]]; redrawGuests(); return document.querySelector(`[data-ghmv^="${j}:"]`)?.focus(); }
       if (ds.gprm) { const [a, b] = ix(ds.gprm); f.hh[a].people.splice(b, 1); if (!f.hh[a].people.length) f.hh.splice(a, 1); return redrawGuests(); }
       if (ds.gpkid) { const [a, b] = ix(ds.gpkid); f.hh[a].people[b].kid = !f.hh[a].people[b].kid; return redrawGuests(); }
       if (ds.gpadd !== undefined) { const inp = $('gpAdd' + ds.gpadd), v = inp.value.trim(); if (!v) return inp.focus(); f.hh[+ds.gpadd].people.push({ id: uid(), name: v, status: 'pending', kid: false }); redrawGuests(); return $('gpAdd' + ds.gpadd)?.focus(); }
