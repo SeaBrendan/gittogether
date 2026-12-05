@@ -225,7 +225,7 @@ function render() {
   const goal = S.cats.reduce((n, c) => n + (c.target || 0), 0);
   const got = S.cats.reduce((n, c) => n + (c.target ? Math.min(c.target, S.dishes.filter((d) => d.cat === c.id).length) : 0), 0);
   $('evDish').hidden = !goal && !S.dishes.length;
-  $('evDish').innerHTML = ICON_DISH + `<span>${goal ? `<b>${got} of ${goal}</b> dishes assigned` : `<b>${S.dishes.length}</b> ${S.dishes.length === 1 ? 'dish' : 'dishes'} signed up`}. Tap <b>Bring a dish</b> to sign up yourself or others.</span>`;
+  $('evDish').innerHTML = ICON_DISH + `<span>${goal ? `<b>${got} of ${goal}</b> dishes assigned` : `<b>${S.dishes.length}</b> ${S.dishes.length === 1 ? 'dish' : 'dishes'} signed up`}. Tap the <b>Bring a dish</b> button below to sign up</span>`;
   const wt = fmtWhen(E);
   $('evWhen').innerHTML = (wt ? `<div class="evinv">${ICON_CAL}<span>${esc(wt)}</span></div>` : '') + (E.place ? `<div class="evinv">${ICON_HOUSE}<span>${esc(E.place)}</span></div>` : '');
   const det = [E.host ? `Hosted by ${E.host}` : '', E.details].filter(Boolean).join('. ');
