@@ -354,3 +354,41 @@ test('households can be reordered without touching RSVPs or dishes; locked event
   assert.equal((await call('POST', `/api/events/${eid}/ops`, { ops: [{ op: 'household.order', ids: ['h1'] }] })).status, 403);
   assert.equal((await call('POST', `/api/events/${eid}/ops`, { ops: [{ op: 'household.order', ids: ['h1'] }] }, ok)).status, 200);
 });
+
+test('reset event: guest list back to the original keeps matching answers; RSVPs, dishes and menu reset; organiser and co-planners only', async () => {
+  const ok = await owner();
+  const ev = await call('POST', '/api/events', { event: { title: 'Brunch', host: 'Ann' }, cats: CATS, lock: true, pin: '1234',
+    households: [{ id: 'h1', note: '', people: [person('p1', 'Ann', 'going'), person('p2', 'Bob', 'pending')] }, { id: 'h2', note: '', people: [person('p3', 'Cat', 'pending')] }] }, ok);
+  const eid = ev.data.id, mains = ev.data.cats[0].id;
+  assert.equal(ev.data.origGuests.length, 2);
+  const ops = (o, key) => call('POST', `/api/events/${eid}/ops`, { ops: o }, key);
+  await ops([
+    { op: 'person.set', hid: 'h1', pid: 'p2', fields: { status: 'maybe' } },
+    { op: 'person.remove', hid: 'h2', pid: 'p3' },
+    { op: 'household.add', household: { id: 'h3', note: '', people: [person('p4', 'Dee', 'going')] } },
+    { op: 'dish.add', dish: { id: 'd1', hid: 'h1', cat: mains, title: 'Ham', desc: '', by: 'Ann' } },
+    { op: 'dish.add', dish: { id: 'd2', hid: 'h3', cat: mains, title: 'Pie', desc: '', by: 'Dee' } },
+  ]);
+  const orig = ev.data.origGuests;
+  // A guest can't reset.
+  assert.equal((await ops([{ op: 'event.reset', rsvps: true }])).status, 403);
+  // Guest list back to the original.
+  assert.equal((await ops([{ op: 'event.reset', guests: orig }], ok)).status, 200);
+  let doc = (await call('GET', `/api/events/${eid}`)).data;
+  assert.deepEqual(doc.households.map((h) => h.id), ['h1', 'h2']);
+  assert.equal(doc.households[0].people.find((p) => p.name === 'Bob').status, 'maybe', 'Bob keeps his answer');
+  assert.equal(doc.households[1].people[0].name, 'Cat');
+  assert.equal(doc.households[1].people[0].status, 'pending', 'Cat comes back as not answered');
+  assert.deepEqual(doc.dishes.map((d) => d.id), ['d1'], "Dee's household and dish are gone");
+  // RSVPs: everyone pending except the host.
+  await ops([{ op: 'event.reset', rsvps: true }], ok);
+  doc = (await call('GET', `/api/events/${eid}`)).data;
+  assert.deepEqual(doc.households.flatMap((h) => h.people.map((p) => p.status)), ['going', 'pending', 'pending']);
+  // Menu: dishes cleared, categories replaced. Event details untouched.
+  await ops([{ op: 'event.reset', menu: true, cats: [{ name: 'Food', target: 3 }] }], ok);
+  doc = (await call('GET', `/api/events/${eid}`)).data;
+  assert.equal(doc.dishes.length, 0);
+  assert.deepEqual(doc.cats.map((c) => c.name), ['Food']);
+  assert.equal(doc.event.title, 'Brunch');
+  assert.equal(doc.lock, true);
+});

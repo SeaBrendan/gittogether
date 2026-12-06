@@ -136,6 +136,18 @@ export function eventView(doc, p) {
   return { ...rest, lock: !!doc.lock, coOn: !!(doc.lock && pin), access, ...(access.creator ? { pin: pin || '', co: co || [] } : {}) };
 }
 const ONLY_PLANNERS = 'Only the event’s planners can change the event.';
+// Puts the guest list back to `target`. People found by name keep their answers (and their household keeps its dishes);
+// households not in the target are dropped; people missing from the current list come back as not answered.
+export function mergeGuests(cur, target) {
+  const key = (n) => String(n || '').trim().toLowerCase(), byName = new Map(), used = new Set(), seen = new Set();
+  cur.forEach((h) => h.people.forEach((p) => { if (!byName.has(key(p.name))) byName.set(key(p.name), { h, p }); }));
+  return target.map((t) => {
+    const hit = t.people.map((p) => byName.get(key(p.name))).find((m) => m && !used.has(m.h.id));
+    if (hit) used.add(hit.h.id);
+    const people = t.people.map((p) => { const m = byName.get(key(p.name)); const q = m ? { ...m.p } : { ...p, status: 'pending' }; if (seen.has(q.id)) q.id = 'p' + rand(8); seen.add(q.id); return q; });
+    return { id: hit ? hit.h.id : t.id, note: hit ? hit.h.note || '' : t.note || '', people };
+  }).filter((h, i, a) => a.findIndex((x) => x.id === h.id) === i);
+}
 
 export function applyOps(doc, ops) {
   if (!Array.isArray(ops) || !ops.length) bad('No changes');
@@ -155,6 +167,22 @@ export function applyOps(doc, ops) {
         const hid = id(o.hid, 'household id');
         doc.households = doc.households.filter((h) => h.id !== hid);
         doc.dishes = doc.dishes.filter((d) => d.hid !== hid);
+        break;
+      }
+      case 'event.reset': {
+        // Organiser and co-planners only (checked by the caller). Event details and who-can-edit are never touched.
+        if (o.guests) {
+          const target = (Array.isArray(o.guests) ? o.guests : []).map(vHousehold).filter((h) => h.people.length);
+          if (target.length > LIMITS.households) bad('Too many households');
+          doc.households = mergeGuests(doc.households, target);
+          doc.dishes = doc.dishes.filter((d) => doc.households.some((h) => h.id === d.hid));
+        }
+        if (o.rsvps) {
+          const host = String(doc.event.host || '').trim().toLowerCase();
+          doc.households.forEach((h) => h.people.forEach((p) => { p.status = host && p.name.trim().toLowerCase() === host ? 'going' : 'pending'; }));
+        }
+        if (o.dishes || o.menu) doc.dishes = [];
+        if (o.menu) doc.cats = vCats(o.cats);
         break;
       }
       case 'household.order': {
@@ -530,7 +558,7 @@ async function routeApi(req, env, store, path) {
       id: rand(9), v: 1, created: Date.now(), by: p.id,
       event: vEvent(b.event), icon: vIcon(b.icon || 'potluck'), cats: vCats(b.cats),
       lists: (Array.isArray(b.lists) ? b.lists : []).filter((x) => typeof x === 'string' && ID_RE.test(x)).slice(0, 20),
-      households, dishes: [],
+      households, dishes: [], origGuests: JSON.parse(JSON.stringify(households)),
       history: [{ t: Date.now(), who: text(b.who, LIMITS.name, 'Name') || p.name, text: 'set up the event' }],
       lock: !!b.lock, pin: b.lock ? vPin(b.pin) : '', co: [],
     };
@@ -571,6 +599,7 @@ async function routeApi(req, env, store, path) {
       before = { title: d.event.title, date: d.event.date };
       const acc = eventAccess(d, p), ops = Array.isArray(b.ops) ? b.ops : [];
       if (!acc.edit && ops.some((o) => o?.op === 'event.set' || o?.op === 'household.order')) throw new HttpError(403, ONLY_PLANNERS);
+      if (!acc.creator && !acc.co && ops.some((o) => o?.op === 'event.reset')) throw new HttpError(403, 'Only the event’s organiser or a co-planner can reset the event.');
       if (!acc.creator && ops.some((o) => o?.op === 'event.access' || o?.op === 'co.remove')) throw new HttpError(403, 'Only the planner who made this event can change who edits it.');
       applyOps(d, b.ops);
       d.v = (d.v || 0) + 1;

@@ -369,7 +369,7 @@ function saveDishForm() {
 }
 function resetRsvp() {
   if (!rBusy()) return;
-  confirmBox('Reset your RSVP?', 'Changes that haven’t been sent will be cleared, and the RSVP goes back to what was last sent.', 'Reset RSVP', () => {
+  confirmBox('Reset my RSVP?', 'The changes you haven’t sent yet will be cleared, including any you made for other households. Answers that were already sent, by you or anyone else, aren’t changed.', 'Reset my RSVP', () => {
     RM = null; RO = null; R = null; DF = null; render(); snack('RSVP reset');
   });
 }
@@ -562,7 +562,6 @@ const VIEWS = {
       : fl ? stepbar(stepN, 'Add the event details', `Guests are already added from “${esc(fl.name)}”.`)
       : stepbar(stepN, 'Fill in the event details', P ? 'Guests: pick a guest list below, or skip it and people add themselves when they RSVP.' : 'Guests add themselves when they RSVP from the link you send.');
     return ehead(tm ? 'Edit saved event' : edit ? 'Edit event' : 'New event', f.icon, tm ? 'Save saved event' : edit ? 'Save event changes' : tp ? `Create event from ${tp.name}` : 'Create event') + stepTop + intro + `
-      ${edit && !f.acc ? `<div class="note-box" style="margin-bottom:16px"><b>Who can edit this event</b><br>${S.access && !S.access.planner ? 'This browser isn’t using your planner, so you’re treated as a guest here. Open the event from your planner’s Home screen to change who can edit it.' : 'Only the planner who made this event can change who can edit it.'}</div>` : ''}
       ${f.acc ? `<div class="lbl" style="margin-top:4px">Who can edit this event?</div><div class="access" id="accRows" style="margin-bottom:12px">${accessHTML()}</div>` : ''}
       ${edit ? `<button type="button" class="btn sec" id="evInvite" style="margin-bottom:20px">Invite the group</button>` : ''}
       ${P && !edit ? `<div class="lbl" style="margin-top:4px">${tm ? 'Guest lists to invite' : 'Who’s invited?'}</div>
@@ -587,11 +586,8 @@ const VIEWS = {
       <p class="sub" style="margin:0 0 4px">Roughly how many of each you’d like. “Any” means no target.</p>
       <div id="catRows">${catRowsHTML()}</div>
       <button type="button" class="plus" id="addCat">+ Add a category</button>
-      ${edit ? `<div class="lbl big" style="margin-top:28px">Guests on this event</div>
-      <p class="sub" style="margin:0 0 8px">Changes here are for this event only. Saved guest lists aren’t changed.</p>
-      <div id="gHH">${guestRowsHTML()}</div>
-      <button type="button" class="plus" id="gAddHH">+ Add a household</button>
-` : ''}
+      ${edit ? `<div class="lbl big" style="margin-top:28px">Guest list</div><div id="gSec">${guestSecHTML()}</div>` : ''}
+      ${edit && (S.access?.creator || S.access?.co) ? `<button type="button" class="btn dangerbtn" id="evReset" style="margin-top:32px">Reset event</button>` : ''}
       <p class="err" id="eErr"></p>
       ${tp ? `<div class="tpl-sum"><div id="tplSum"></div>
         <div class="tpl-save" id="tplSave" hidden>
@@ -612,6 +608,21 @@ const VIEWS = {
     return head('From saved information', true, 'family') + stepbar(2, 'Pick what to start from', 'Only what’s saved is filled in. You’ll add the rest in the next step.') + `
       ${tpls().length ? `<div class="lbl big" style="margin-top:4px">Start from a saved event</div><p class="sub" style="margin:0 0 8px">Fills in everything except the date.</p>${tpls().map((t) => card('data-usetpl', t.id, t.icon, t.name, tplSummary(t))).join('')}` : ''}
       ${lists().length ? `<div class="lbl big">Start from a saved guest list</div><p class="sub" style="margin:0 0 8px">Fills in who’s invited. You add the event details.</p>${lists().map((l) => card('data-uselist', l.id, 'family', l.name, listSize(l))).join('')}` : ''}`;
+  },
+  reset() {
+    const sel = view.sel, og = origGuests();
+    if (view.step === 2) return head('Reset event', true, S.icon) + `<p class="sub">Are you sure this is what you want to reset?</p>
+      <ul class="rslist">${resetPlan(sel).map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+      <p class="sub">The event’s name, date, place, details and who can edit stay as they are. This can’t be undone.</p><p class="err" id="rsErr"></p>
+      <button type="button" class="btn dangerbtn" id="rsGo">Reset event</button><div class="links"><button type="button" id="rsCancel">Cancel</button><span></span></div>`;
+    const box = (k, t, d, off) => `<button type="button" class="opt chk" data-rsel="${k}" aria-pressed="${!!sel[k]}" ${off ? 'disabled' : ''}><span class="box">${sel[k] ? '✓' : ''}</span><span><b>${t}</b><br><small>${d}</small></span></button>`;
+    return head('Reset event', true, S.icon) + `<p class="sub">What do you want to reset? You’ll see exactly what changes before anything happens.</p>
+      ${view.dirty ? '<div class="note-box">You have changes in Edit event that aren’t saved. If you reset the event, they’ll be dropped.</div>' : ''}
+      <div class="access">${box('rsvps', 'RSVPs', 'Everyone goes back to “not answered yet”. People stay on the guest list.')}
+      ${box('dishes', 'Menu selections', sel.menu ? 'Included, because the menu is being reset.' : 'Every dish people signed up for is removed. The food categories stay.', sel.menu)}
+      ${box('menu', 'Menu', 'The food categories and how many of each go back to the standard set.')}
+      ${box('guests', 'Guest list', og ? 'Back to the guest list the event started with. People still on it keep their answers and dishes.' : 'Not available: this event was set up before the original guest list was kept, and not from a saved guest list.', !og)}</div>
+      <p class="err" id="rsErr"></p><button type="button" class="btn" id="rsNext">Next</button><div class="links"><button type="button" id="rsCancel">Cancel</button><span></span></div>`;
   },
   invite() {
     return head('Invite the group', !!view.back, 'share') + (view.step ? stepbar(view.step, 'Send the invite to your WhatsApp group', 'Your event is set up. Guests reply from the link in this message.') : '') + (view.note ? `<div class="note-box">${esc(view.note)}</div>` : '') + `<p class="sub">${view.back ? 'Send' : 'Your event is ready. Send'} this to your family WhatsApp group so everyone can RSVP. Pick the group in WhatsApp and tap Send.</p>` + msgBlock(inviteText(), view.back ? 'Back to Edit event' : 'Not now');
@@ -793,7 +804,64 @@ function guestRowsHTML() {
     ${h.people.map((p, pi) => `<div class="lp"><button type="button" class="rmx" data-gprm="${hi}:${pi}" aria-label="Remove ${esc(p.name || 'person')}">${RMX}</button><span class="nmf">${pi === 0 ? CDOT : CGAP}<input data-gpname="${hi}:${pi}" value="${esc(p.name)}" placeholder="Name" aria-label="Name" maxlength="60"></span><button type="button" class="kid" data-gpkid="${hi}:${pi}" aria-pressed="${!!p.kid}">${p.kid ? 'Child ✓' : 'Child'}</button></div>`).join('')}
     <div class="add"><input id="gpAdd${hi}" data-gpaddin="${hi}" placeholder="Add a person" aria-label="Add a person" maxlength="60"><button type="button" data-gpadd="${hi}">Add</button></div></div>`).join('');
 }
-const redrawGuests = () => { $('gHH').innerHTML = guestRowsHTML(); };
+const redrawGuests = () => { $('gHH').innerHTML = guestRowsHTML(); const c = $('gCount'); if (c) c.textContent = guestCount(); };
+const redrawGSec = () => { $('gSec').innerHTML = guestSecHTML(); };
+const guestCount = () => { const hh = view.f.hh, n = hh.reduce((a, h) => a + h.people.length, 0); return hh.length ? `${pl(hh.length, 'household')} · ${pl(n, 'person', 'people')}` : 'No one on the guest list yet'; };
+// Edit guest list: choose a different saved list, edit the current one, or start over. Nothing is saved until ✓.
+function guestSecHTML() {
+  const f = view.f, m = f.gmode || '';
+  const top = `<p class="sub" style="margin:0 0 10px"><span id="gCount">${guestCount()}</span>. Changes here are for this event only. Saved guest lists aren’t changed.</p>`;
+  const more = '<div class="rmore"><button type="button" data-gm="menu">Other guest list options</button></div>';
+  const opt = (k, t, d) => `<button type="button" class="opt" data-gm="${k}"><span><b>${t}</b><br><small>${d}</small></span></button>`;
+  if (!m) return top + '<button type="button" class="btn sec" id="gEdit">Edit guest list</button>';
+  if (m === 'menu') return top + `<div class="access">${lists().length ? opt('pick', 'Choose a different guest list', 'Use one or more of your saved guest lists instead. People already on the event keep their answers and dishes.') : ''}${opt('edit', 'Edit the current guest list', 'Add or remove people and households, mark children, or change the order.')}${opt('scratch', 'Start over', 'Clear the guest list and add people from scratch. Everyone’s RSVPs and dishes go.')}</div>`;
+  if (m === 'pick') return top + `<div class="lbl" style="margin-top:4px">Pick saved guest lists</div><div class="chips">${lists().map((l) => `<button type="button" class="chip" data-gpick="${esc(l.id)}" aria-pressed="${(f.gpick || []).includes(l.id)}">${esc(l.name)} <small>${l.households.length}</small></button>`).join('')}</div>
+    <p class="err" id="gPickErr"></p><button type="button" class="btn sec" data-gm="usepick">Use the picked lists</button>${more}`;
+  return top + `<div id="gHH">${guestRowsHTML()}</div><button type="button" class="plus" id="gAddHH">+ Add a household</button>${more}`;
+}
+// Same rule as the server: people found by name keep their answers, and their household keeps its id (and dishes).
+function mergeGuests(cur, target) {
+  const key = (n) => String(n || '').trim().toLowerCase(), byName = new Map(), used = new Set(), seen = new Set();
+  cur.forEach((h) => h.people.forEach((p) => { if (!byName.has(key(p.name))) byName.set(key(p.name), { h, p }); }));
+  return target.map((t) => {
+    const hit = t.people.map((p) => byName.get(key(p.name))).find((m) => m && !used.has(m.h.id));
+    if (hit) used.add(hit.h.id);
+    const people = t.people.map((p) => { const m = byName.get(key(p.name)); const q = m ? { ...m.p } : { ...p, status: 'pending' }; if (seen.has(q.id)) q.id = uid(); seen.add(q.id); return q; });
+    return { id: hit ? hit.h.id : t.id, note: hit ? hit.h.note || '' : t.note || '', people };
+  }).filter((h, i, a) => a.findIndex((x) => x.id === h.id) === i);
+}
+// The guest list the event started with. Older events don't have it saved; then use the saved lists it was made from.
+function origGuests() {
+  if (Array.isArray(S.origGuests)) return S.origGuests;
+  const ids = (S.lists || []).filter((id) => lists().some((l) => l.id === id));
+  if (!ids.length) return null;
+  const o = fromLists(ids, []); return o.length ? o.map((h) => ({ id: h.id, note: h.note, people: h.people })) : null;
+}
+function resetPlan(sel) {
+  const L = [], fam = (h) => (h.people.length > 1 ? `${h.people[0].name}’s household` : h.people[0]?.name || 'a household');
+  let hh = S.households, dishes = S.dishes;
+  if (sel.guests) {
+    const og = origGuests(), next = mergeGuests(S.households, og), key = (n) => n.trim().toLowerCase();
+    const curNames = new Set(S.households.flatMap((h) => h.people.map((p) => key(p.name)))), nextNames = new Set(next.flatMap((h) => h.people.map((p) => key(p.name))));
+    const goneH = S.households.filter((h) => !next.some((x) => x.id === h.id)), goneD = dishes.filter((d) => goneH.some((h) => h.id === d.hid));
+    const back = next.flatMap((h) => h.people).filter((p) => !curNames.has(key(p.name))).map((p) => p.name);
+    const goneP = S.households.filter((h) => next.some((x) => x.id === h.id)).flatMap((h) => h.people).filter((p) => !nextNames.has(key(p.name))).map((p) => p.name);
+    if (goneH.length || goneP.length || back.length) L.push(`The guest list goes back to the original: ${pl(next.length, 'household')}, ${pl(next.reduce((a, h) => a + h.people.length, 0), 'person', 'people')}.`);
+    if (goneH.length) L.push(`Removed: ${goneH.map(fam).join(', ')}${goneD.length ? `, with ${pl(goneD.length, 'dish', 'dishes')}` : ''}.`);
+    if (goneP.length) L.push(`Taken off their household: ${goneP.join(', ')}.`);
+    if (back.length) L.push(`Coming back as not answered: ${back.join(', ')}.`);
+    if (!goneH.length && !goneP.length && !back.length) L.push('Guest list: nothing changes. It already matches the original.');
+    hh = next; dishes = dishes.filter((d) => next.some((h) => h.id === d.hid));
+  }
+  if (sel.rsvps) {
+    const host = (S.event.host || '').trim().toLowerCase(), all = hh.flatMap((h) => h.people), isHost = (p) => host && p.name.trim().toLowerCase() === host;
+    const n = all.filter((p) => p.status !== 'pending' && !isHost(p)).length;
+    L.push(`${pl(n, 'person’s answer', 'people’s answers')} go${n === 1 ? 'es' : ''} back to “not answered yet”${all.some(isHost) ? ` (${S.event.host}, the host, stays 👍)` : ''}.`);
+  }
+  if (sel.dishes || sel.menu) L.push(`${dishes.length ? `All ${pl(dishes.length, 'dish', 'dishes')} people signed up for ${dishes.length === 1 ? 'is' : 'are'} removed` : 'No dishes to remove'}.`);
+  if (sel.menu) L.push(`The food categories go back to: ${DEFAULT_CATS.map((c) => `${c.name} ${c.target}`).join(', ')}.`);
+  return L;
+}
 // What changed in the event's guests, as ops plus readable lines for the update message.
 function guestChanges(O, N) {
   const ops = [], parts = [], fam = (h) => (h.people.length > 1 ? `${h.people[0].name}’s family` : h.people[0]?.name || 'a household');
@@ -873,10 +941,11 @@ async function saveEvent() {
       const tc = f.tpl ? tplChanges() : null;
       const households = fromLists(f.lists, []);
       if (E.host) {
-        const hp = households.flatMap((h) => h.people).find((p) => p.name.toLowerCase() === E.host.toLowerCase());
-        // The host is marked going if they're on the guest list. Only an event with no guest list gets a household for them.
-        if (hp) { hp.status = 'going'; me = hp.name; store.set('potluck-me', me); }
-        else if (!households.length) { households.push({ id: uid(), note: '', people: [{ id: uid(), name: E.host, status: 'going', kid: false }] }); me = E.host; store.set('potluck-me', me); }
+        // The host is marked going and their household goes first. Only an event with no guest list gets a household for them.
+        // Who this phone responds as is never changed by the host.
+        const hk = E.host.toLowerCase(), hi = households.findIndex((h) => h.people.some((p) => p.name.toLowerCase() === hk));
+        if (hi >= 0) { households[hi].people.find((p) => p.name.toLowerCase() === hk).status = 'going'; if (hi > 0) households.unshift(households.splice(hi, 1)[0]); }
+        else if (!households.length) households.push({ id: uid(), note: '', people: [{ id: uid(), name: E.host, status: 'going', kid: false }] });
       }
       const doc = await api('POST', '/api/events', { event: E, icon: f.icon, cats: cats.map(({ name, target }) => ({ name, target })), households, lists: f.lists, who: me, lock: !!f.acc?.lock, pin: f.acc?.lock && f.acc.pinOn ? f.acc.pin.trim() : '' });
       S = doc; EID = doc.id; remember(doc); loadErr = '';
@@ -910,6 +979,18 @@ async function saveEvent() {
     const tweaked = cats.filter((c) => { const o = c.id && S.cats.find((x) => x.id === c.id); return o && (o.name !== c.name || (+o.target || 0) !== (+c.target || 0)); });
     if (tweaked.length) parts.push(`updated ${tweaked.map((c) => c.name).join(', ')}`);
     if (f.hh.some((h) => h.people.some((p) => !p.name.trim()))) { busy = false; return err('Every guest needs a name.'); }
+    if (E.host && E.host !== O.host) {
+      // A new host goes to the top of the guest list, and is marked going if they hadn't answered yet.
+      const hk = E.host.toLowerCase(), hi = f.hh.findIndex((h) => h.people.some((p) => p.name.trim().toLowerCase() === hk));
+      if (hi >= 0) { const hp = f.hh[hi].people.find((p) => p.name.trim().toLowerCase() === hk); if (hp.status === 'pending') hp.status = 'going'; if (hi > 0) f.hh.unshift(f.hh.splice(hi, 1)[0]); }
+    }
+    const gone = S.households.filter((h) => !f.hh.some((n) => n.id === h.id && n.people.length));
+    if (gone.length && !view.okRemove) {
+      busy = false;
+      const nd = S.dishes.filter((d) => gone.some((h) => h.id === d.hid)).length, fam = (h) => (h.people.length > 1 ? `${h.people[0].name}’s household` : h.people[0]?.name || 'a household');
+      return confirmBox('Take guests off this event?', `${pl(gone.length, 'household')}${nd ? ` and ${pl(nd, 'dish', 'dishes')}` : ''} will be removed from this event: ${gone.map(fam).join(', ')}. Their RSVPs go too.`, 'Save', () => { view.okRemove = true; saveEvent(); });
+    }
+    view.okRemove = false;
     const g = guestChanges(S.households, f.hh);
     parts.push(...g.parts);
     const a = f.acc ? accessOps(f.acc) : { ops: [], parts: [] };
@@ -1343,6 +1424,18 @@ document.addEventListener('click', async (e) => {
     if (t.id === 'newListF') { captureEv(); return openList(null, view); }
     if (t.id === 'addCat') { f.cats.push({ id: null, name: '', target: 0 }); $('catRows').innerHTML = catRowsHTML(); document.querySelector('#catRows .cr:last-child input').focus(); return; }
     if (t.id === 'eSave') return saveEvent();
+    if (t.id === 'evReset') { const dirty = evDirty(); captureEv(); return open({ type: 'reset', ev: view, back: view, dirty, sel: { rsvps: false, dishes: false, menu: false, guests: false } }); }
+    if (t.id === 'gEdit') { f.gmode = 'menu'; return redrawGSec(); }
+    if (ds.gm) {
+      if (ds.gm === 'scratch') { f.hh = []; f.gmode = 'edit'; return redrawGSec(); }
+      if (ds.gm === 'usepick') {
+        if (!(f.gpick || []).length) return void ($('gPickErr').textContent = 'Pick at least one guest list.');
+        const target = fromLists(f.gpick, []).map((h) => ({ id: h.id, note: h.note, people: h.people }));
+        f.hh = mergeGuests(f.hh, target); f.gmode = 'edit'; return redrawGSec();
+      }
+      f.gmode = ds.gm; return redrawGSec();
+    }
+    if (ds.gpick) { f.gpick = f.gpick || []; const i = f.gpick.indexOf(ds.gpick); i < 0 ? f.gpick.push(ds.gpick) : f.gpick.splice(i, 1); t.setAttribute('aria-pressed', f.gpick.includes(ds.gpick)); return; }
     if (t.id === 'evInvite') { const dirty = evDirty(); captureEv(); return open({ type: 'invite', back: view, note: dirty ? 'You have changes in Edit event that aren’t saved yet. This invite shows the event as last saved. Save first if you want the new details in it.' : '' }); }
     if (f.hh) {
       const ix = (v) => v.split(':').map(Number);
@@ -1395,6 +1488,20 @@ document.addEventListener('click', async (e) => {
     return hit ? open({ ...view, pending: v, hit }) : pick(v);
   }
   if (!view) return;
+  if (view.type === 'reset') {
+    const sel = view.sel;
+    if (ds.rsel && !t.disabled) { sel[ds.rsel] = !sel[ds.rsel]; if (sel.menu) sel.dishes = true; return redraw(); }
+    if (t.id === 'rsCancel') return open(view.ev);
+    if (t.id === 'rsNext') { if (!sel.rsvps && !sel.dishes && !sel.menu && !sel.guests) return void ($('rsErr').textContent = 'Pick at least one thing to reset.'); return open({ ...view, step: 2, back: { ...view, step: 1 } }); }
+    if (t.id === 'rsGo') {
+      if (busy) return; busy = true;
+      const what = [sel.rsvps && 'the RSVPs', (sel.dishes || sel.menu) && 'the menu selections', sel.menu && 'the menu', sel.guests && 'the guest list'].filter(Boolean);
+      const op = { op: 'event.reset', rsvps: !!sel.rsvps, dishes: !!(sel.dishes || sel.menu), menu: !!sel.menu, ...(sel.menu ? { cats: DEFAULT_CATS } : {}), ...(sel.guests ? { guests: origGuests() } : {}) };
+      try { await send([op], `reset ${what.join(', ')}`); RM = null; RO = null; R = null; DF = null; close(); render(); openShare([`reset ${what.join(', ').replace(/, ([^,]*)$/, ' and $1')}`]); }
+      catch (e) { $('rsErr').textContent = e.message; } finally { busy = false; }
+      return;
+    }
+  }
   if (view.type === 'h') {
     const D = view.draft, p = (id) => D.people.find((x) => x.id === id), err = $('hErr'); if (err) err.textContent = '';
     if (ds.st) { p(ds.st).status = ds.s; return redraw(); }
