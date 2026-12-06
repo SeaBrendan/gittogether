@@ -191,7 +191,7 @@ function render() {
   $('plannerBtn2').hidden = !isOwner();
   $('pnameBtn').hidden = !P || has;
   if (P) $('pnameBtn').innerHTML = `Planning as <b>${esc(P.name)}</b> · change`;
-  $('pasteBtn').hidden = !!P || !!pendingInfo || has;
+  $('pasteBtn').hidden = true; // planner wording is never shown to people who aren't planners
   $('checkBtn').hidden = !pendingInfo || has;
   $('approvals').innerHTML = !has && isOwner() ? approvalsHTML() : '';
   $('homeLink').hidden = !P || !has;
@@ -209,7 +209,7 @@ function render() {
       $('wText').textContent = own ? 'This device is waiting to join your planner. Approve it from a device you already use (Home, at the top), then tap Check again.' : `This device is waiting for ${pendingInfo.ownerName} to approve it for ${pendingInfo.name}’s planner. Let ${pendingInfo.ownerName} know, then tap Check again.`;
     }
     else if (P) { $('wTitle').textContent = 'Plan a get-together'; $('wText').textContent = 'Set up the event, then share the link in your family WhatsApp group. Everyone can RSVP for their household and say what they’re bringing.'; }
-    else { $('wTitle').textContent = 'GitTogether'; $('wText').textContent = plannerOff ? 'Your planner has been turned off, so you can’t set up new events. You can still open event links.' : plannerGone ? 'This device no longer has access to the planner. To ask for access again, open your planner link. You can still open event links.' : 'To set up events you need a planner link from the organiser. If someone sent you an event link, open that instead.'; }
+    else { $('wTitle').textContent = 'GitTogether'; $('wText').textContent = plannerOff ? 'Your planner has been turned off, so you can’t set up new events. You can still open event links.' : plannerGone ? 'This device no longer has access to the planner. To ask for access again, open your planner link. You can still open event links.' : 'Open the event link you were sent to RSVP.'; }
     $('homeEvents').innerHTML = homeEventsHTML();
     return;
   }
@@ -331,6 +331,7 @@ function renderRsvp() {
   $('myDishes').innerHTML = dishListHTML(RM) + (RO ? dishListHTML(RO) : '');
   refreshDirty();
   renderNeed();
+  growAll($('eventBody'));
 }
 // Adding or changing a dish happens right here in Bring a dish. Nothing is sent until Send RSVP.
 // "From" lists the people in both open RSVPs; the dish goes to the household of whoever is picked.
@@ -429,7 +430,7 @@ function redraw(first) {
   $('layer').innerHTML = `<div class="scrim" id="scrim"><div class="sheet pad" role="dialog" aria-modal="true">${VIEWS[view.type]()}</div></div>`;
   const sh = document.querySelector('.sheet');
   if (!first) { sh.style.animation = 'none'; sh.scrollTop = top; }
-  fit();
+  fit(); growAll(sh);
   if (view.type === 'ev') updTpl();
 }
 const backOrClose = () => (view?.back ? open(view.back) : close());
@@ -448,6 +449,24 @@ function menuHTML(onlyNeeded) {
 }
 const isEditView = () => view && ['h', 'ev', 'dish', 'list', 'tpl'].includes(view.type);
 const rctx = () => ({ hid: view.hid, isNew: view.isNew, draft: view.draft, orig: view.orig, inline: view.inline });
+// Text boxes grow to show everything in them, so nobody has to scroll inside a box.
+const grow = (t) => { if (!t || t.id === 'msg' || !t.isConnected) return; t.style.height = 'auto'; if (t.scrollHeight) t.style.height = Math.max(64, t.scrollHeight + 4) + 'px'; };
+const growAll = (root = document) => root.querySelectorAll('textarea').forEach(grow);
+// On phones, the keyboard keeps pulling the window back to the box being typed in. Dragging the window anywhere
+// outside that box, or tapping a blank spot, closes the keyboard so people can scroll freely.
+let touchY = null;
+document.addEventListener('touchstart', (e) => { touchY = e.touches[0]?.clientY ?? null; }, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  const a = document.activeElement;
+  if (touchY === null || !a || !a.matches || !a.matches('input,textarea,select') || a.contains(e.target)) return;
+  if (Math.abs((e.touches[0]?.clientY ?? touchY) - touchY) < 10) return;
+  a.blur(); touchY = null;
+}, { passive: true });
+document.addEventListener('touchend', (e) => {
+  const a = document.activeElement;
+  if (touchY !== null && a && a.matches && a.matches('input,textarea,select') && !(e.target.closest && e.target.closest('input,textarea,select,label,button,a'))) a.blur();
+  touchY = null;
+}, { passive: true });
 function fit() { const m = $('msg'); if (m) { m.style.height = 'auto'; m.style.height = (m.scrollHeight + 4) + 'px'; } }
 function waLink(txt) { return 'https://wa.me/?text=' + encodeURIComponent(txt); }
 function msgBlock(txt, closeLabel = 'Not now') {
@@ -608,6 +627,12 @@ const VIEWS = {
     return head('From saved information', true, 'family') + stepbar(2, 'Pick what to start from', 'Only what’s saved is filled in. You’ll add the rest in the next step.') + `
       ${tpls().length ? `<div class="lbl big" style="margin-top:4px">Start from a saved event</div><p class="sub" style="margin:0 0 8px">Fills in everything except the date.</p>${tpls().map((t) => card('data-usetpl', t.id, t.icon, t.name, tplSummary(t))).join('')}` : ''}
       ${lists().length ? `<div class="lbl big">Start from a saved guest list</div><p class="sub" style="margin:0 0 8px">Fills in who’s invited. You add the event details.</p>${lists().map((l) => card('data-uselist', l.id, 'family', l.name, listSize(l))).join('')}` : ''}`;
+  },
+  guests() {
+    const how = view.how === 'scratch' ? 'Starting over with an empty list. ' : view.how === 'pick' ? 'Filled in from the guest lists you picked. People already on the event keep their answers. ' : '';
+    return ehead('Guest list', S.icon, 'Keep these guest list changes') + `<div class="note-box" style="margin:4px 0 12px"><b>Changes to guests affect their RSVPs and the dishes they’re bringing.</b> Anyone you remove loses their RSVP and dishes.</div>
+      <p class="sub">${how}<span id="gCount">${guestCount()}</span>. Tap ✓ to keep these changes and go back to Edit event, then ✓ there to save. Tap ✕ to go back without them.</p>
+      <div id="gHH">${guestRowsHTML()}</div><button type="button" class="plus" id="gAddHH">+ Add a household</button><p class="err" id="guErr"></p>`;
   },
   reset() {
     const sel = view.sel, og = origGuests();
@@ -813,11 +838,18 @@ function guestSecHTML() {
   const top = `<p class="sub" style="margin:0 0 10px"><span id="gCount">${guestCount()}</span>. Changes here are for this event only. Saved guest lists aren’t changed.</p>`;
   const more = '<div class="rmore"><button type="button" data-gm="menu">Other guest list options</button></div>';
   const opt = (k, t, d) => `<button type="button" class="opt" data-gm="${k}"><span><b>${t}</b><br><small>${d}</small></span></button>`;
-  if (!m) return top + '<button type="button" class="btn sec" id="gEdit">Edit guest list</button>';
+  if (!m) return top + (f.gChanged ? '<p class="note-box" style="margin:0 0 10px">Guest list changed. It’s saved when you tap ✓ for the event.</p>' : '') + '<button type="button" class="btn sec" id="gEdit">Edit guest list</button>';
   if (m === 'menu') return top + `<div class="access">${lists().length ? opt('pick', 'Choose a different guest list', 'Use one or more of your saved guest lists instead. People already on the event keep their answers and dishes.') : ''}${opt('edit', 'Edit the current guest list', 'Add or remove people and households, mark children, or change the order.')}${opt('scratch', 'Start over', 'Clear the guest list and add people from scratch. Everyone’s RSVPs and dishes go.')}</div>`;
   if (m === 'pick') return top + `<div class="lbl" style="margin-top:4px">Pick saved guest lists</div><div class="chips">${lists().map((l) => `<button type="button" class="chip" data-gpick="${esc(l.id)}" aria-pressed="${(f.gpick || []).includes(l.id)}">${esc(l.name)} <small>${l.households.length}</small></button>`).join('')}</div>
     <p class="err" id="gPickErr"></p><button type="button" class="btn sec" data-gm="usepick">Use the picked lists</button>${more}`;
-  return top + `<div id="gHH">${guestRowsHTML()}</div><button type="button" class="plus" id="gAddHH">+ Add a household</button>${more}`;
+  return top + '<button type="button" class="btn sec" id="gEdit">Edit guest list</button>';
+}
+// The guest list editor, on its own page. ✓ keeps the changes and goes back to Edit event; the event's ✓ saves them.
+function openGuests(hh, how) { const ev = view; captureEv(); open({ type: 'guests', form: true, how, f: { hh: clone(hh) }, orig: clone(hh), back: ev, ev }); }
+function applyGuests() {
+  const hh = view.f.hh.filter((h) => h.people.length);
+  if (hh.some((h) => h.people.some((p) => !p.name.trim()))) return void ($('guErr').textContent = 'Every guest needs a name.');
+  const ev = view.ev; ev.f.hh = hh; ev.f.gmode = ''; ev.f.gChanged = JSON.stringify(hh) !== JSON.stringify(S.households); open(ev);
 }
 // Same rule as the server: people found by name keep their answers, and their household keeps its id (and dishes).
 function mergeGuests(cur, target) {
@@ -1196,10 +1228,11 @@ function confirmBox(title, msg, okLabel, onOk) {
 }
 function cancelEdit() {
   const v = view; if (!v) return;
-  const dirty = v.type === 'ev' ? evDirty() : (v.type === 'list' || v.type === 'tpl') ? (v.type === 'tpl' && v.isNew) || JSON.stringify(v.draft) !== JSON.stringify(v.orig) : (v.isNew || JSON.stringify(v.draft) !== JSON.stringify(v.orig));
+  const dirty = v.type === 'guests' ? JSON.stringify(v.f.hh) !== JSON.stringify(v.orig) : v.type === 'ev' ? evDirty() : (v.type === 'list' || v.type === 'tpl') ? (v.type === 'tpl' && v.isNew) || JSON.stringify(v.draft) !== JSON.stringify(v.orig) : (v.isNew || JSON.stringify(v.draft) !== JSON.stringify(v.orig));
   if (!dirty) return backOrClose();
   confirmBox(v.isNew && v.type === 'h' ? 'Discard this RSVP?' : 'Discard your changes?',
     v.type === 'tpl' ? (v.isNew ? 'This saved event hasn’t been saved yet.' : 'Your changes to this saved event haven’t been saved and will be lost.')
+      : v.type === 'guests' ? 'Your changes to the guest list will be dropped. The event isn’t changed.'
       : v.type === 'list' ? 'Your changes to this guest list haven’t been saved and will be lost.'
         : v.type === 'ev' ? 'Your changes to the event haven’t been saved and will be lost.'
           : v.isNew ? 'Your RSVP hasn’t been saved yet. If you close now, it will be lost.' : 'The changes you made to this RSVP haven’t been saved and will be lost.',
@@ -1241,7 +1274,7 @@ document.addEventListener('click', async (e) => {
   const ds = t.dataset;
   if (ds.close !== undefined) return backOrClose();
   if (ds.cancel !== undefined) return cancelEdit();
-  if (ds.ok !== undefined) return view.type === 'ev' ? (view.mode === 'tpl' ? saveTplForm() : saveEvent()) : view.type === 'list' ? saveList() : view.type === 'tpl' ? saveTpl() : commitRsvp();
+  if (ds.ok !== undefined) return view.type === 'guests' ? applyGuests() : view.type === 'ev' ? (view.mode === 'tpl' ? saveTplForm() : saveEvent()) : view.type === 'list' ? saveList() : view.type === 'tpl' ? saveTpl() : commitRsvp();
   if (ds.back !== undefined) return view.toPage ? close() : view.back ? open(view.back) : open({ ...rctx(), type: 'h' });
   if (t.dataset && t.dataset.dv) { menuOpen = t.dataset.dv === 'menu'; return renderNeed(); }
   if (t.id === 'retryLoad') { location.reload(); return; }
@@ -1400,6 +1433,16 @@ document.addEventListener('click', async (e) => {
     catch (err) { $('accErr').textContent = err.message; } finally { busy = false; }
     return;
   }
+  if (view?.type === 'guests') {
+    const f = view.f;
+      const ix = (v) => v.split(':').map(Number);
+      if (ds.ghrm !== undefined) { f.hh.splice(+ds.ghrm, 1); return redrawGuests(); }
+      if (ds.ghmv) { const [i, d] = ds.ghmv.split(':').map(Number), j = i + d; if (j < 0 || j >= f.hh.length) return; [f.hh[i], f.hh[j]] = [f.hh[j], f.hh[i]]; redrawGuests(); return document.querySelector(`[data-ghmv^="${j}:"]`)?.focus(); }
+      if (ds.gprm) { const [a, b] = ix(ds.gprm); f.hh[a].people.splice(b, 1); if (!f.hh[a].people.length) f.hh.splice(a, 1); return redrawGuests(); }
+      if (ds.gpkid) { const [a, b] = ix(ds.gpkid); f.hh[a].people[b].kid = !f.hh[a].people[b].kid; return redrawGuests(); }
+      if (ds.gpadd !== undefined) { const inp = $('gpAdd' + ds.gpadd), v = inp.value.trim(); if (!v) return inp.focus(); f.hh[+ds.gpadd].people.push({ id: uid(), name: v, status: 'pending', kid: false }); redrawGuests(); return $('gpAdd' + ds.gpadd)?.focus(); }
+      if (t.id === 'gAddHH') { f.hh.push({ id: uid(), note: '', people: [] }); redrawGuests(); return $('gpAdd' + (f.hh.length - 1))?.focus(); }
+  }
   if (view?.type === 'ev') {
     const f = view.f;
     setTimeout(updTpl);
@@ -1427,25 +1470,17 @@ document.addEventListener('click', async (e) => {
     if (t.id === 'evReset') { const dirty = evDirty(); captureEv(); return open({ type: 'reset', ev: view, back: view, dirty, sel: { rsvps: false, dishes: false, menu: false, guests: false } }); }
     if (t.id === 'gEdit') { f.gmode = 'menu'; return redrawGSec(); }
     if (ds.gm) {
-      if (ds.gm === 'scratch') { f.hh = []; f.gmode = 'edit'; return redrawGSec(); }
+      if (ds.gm === 'scratch') { f.gmode = ''; return openGuests([], 'scratch'); }
+      if (ds.gm === 'edit') { f.gmode = ''; return openGuests(f.hh, 'edit'); }
       if (ds.gm === 'usepick') {
         if (!(f.gpick || []).length) return void ($('gPickErr').textContent = 'Pick at least one guest list.');
         const target = fromLists(f.gpick, []).map((h) => ({ id: h.id, note: h.note, people: h.people }));
-        f.hh = mergeGuests(f.hh, target); f.gmode = 'edit'; return redrawGSec();
+        f.gmode = ''; return openGuests(mergeGuests(f.hh, target), 'pick');
       }
       f.gmode = ds.gm; return redrawGSec();
     }
     if (ds.gpick) { f.gpick = f.gpick || []; const i = f.gpick.indexOf(ds.gpick); i < 0 ? f.gpick.push(ds.gpick) : f.gpick.splice(i, 1); t.setAttribute('aria-pressed', f.gpick.includes(ds.gpick)); return; }
     if (t.id === 'evInvite') { const dirty = evDirty(); captureEv(); return open({ type: 'invite', back: view, note: dirty ? 'You have changes in Edit event that aren’t saved yet. This invite shows the event as last saved. Save first if you want the new details in it.' : '' }); }
-    if (f.hh) {
-      const ix = (v) => v.split(':').map(Number);
-      if (ds.ghrm !== undefined) { f.hh.splice(+ds.ghrm, 1); return redrawGuests(); }
-      if (ds.ghmv) { const [i, d] = ds.ghmv.split(':').map(Number), j = i + d; if (j < 0 || j >= f.hh.length) return; [f.hh[i], f.hh[j]] = [f.hh[j], f.hh[i]]; redrawGuests(); return document.querySelector(`[data-ghmv^="${j}:"]`)?.focus(); }
-      if (ds.gprm) { const [a, b] = ix(ds.gprm); f.hh[a].people.splice(b, 1); if (!f.hh[a].people.length) f.hh.splice(a, 1); return redrawGuests(); }
-      if (ds.gpkid) { const [a, b] = ix(ds.gpkid); f.hh[a].people[b].kid = !f.hh[a].people[b].kid; return redrawGuests(); }
-      if (ds.gpadd !== undefined) { const inp = $('gpAdd' + ds.gpadd), v = inp.value.trim(); if (!v) return inp.focus(); f.hh[+ds.gpadd].people.push({ id: uid(), name: v, status: 'pending', kid: false }); redrawGuests(); return $('gpAdd' + ds.gpadd)?.focus(); }
-      if (t.id === 'gAddHH') { f.hh.push({ id: uid(), note: '', people: [] }); redrawGuests(); return $('gpAdd' + (f.hh.length - 1))?.focus(); }
-    }
   }
   if (ds.icon) {
     const k = ds.icon; close();
@@ -1529,6 +1564,7 @@ document.addEventListener('click', async (e) => {
 });
 document.addEventListener('input', (e) => {
   const x = e.target;
+  if (x.matches && x.matches('textarea')) grow(x);
   if (R && !view) {
     const bx = x.closest && x.closest('[data-box]'), X = bx ? slot(bx.dataset.box) : null;
     if (X && x.dataset.rname !== undefined) { const q = X.draft.people.find((p) => p.id === x.dataset.rname); if (q) q.name = x.value; return refreshDirty(); }
@@ -1545,7 +1581,7 @@ document.addEventListener('input', (e) => {
   }
   if (x.dataset.catname !== undefined && view?.f) view.f.cats[+x.dataset.catname].name = x.value;
   if (view?.f?.acc && x.id === 'coPin') { view.f.acc.pin = x.value.replace(/\D/g, ''); if (x.value !== view.f.acc.pin) x.value = view.f.acc.pin; return; }
-  if (view?.type === 'ev' && x.dataset.gpname) { const [a, b] = x.dataset.gpname.split(':').map(Number); view.f.hh[a].people[b].name = x.value; return; }
+  if (view?.type === 'guests' && x.dataset.gpname) { const [a, b] = x.dataset.gpname.split(':').map(Number); view.f.hh[a].people[b].name = x.value; return; }
   if (view?.type === 'ev') { if (x.id === 'tplNewName') view.f.tplNewName = x.value; else updTpl(); }
   if (x.id === 'msg') { fit(); $('waGo').href = waLink(x.value); }
 });
