@@ -318,7 +318,7 @@ const K = {
 };
 const MAX_DEVICES = 12, MAX_PENDING = 5;
 const devLabel = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 60) : '') || 'A device';
-const plannerOffMsg = 'This planner has been turned off. Ask the organiser if you need it back.';
+const plannerOffMsg = 'Your planner access has been turned off. Ask the organiser if you need it back.';
 
 // The planner behind this request, or null for a guest (or a device that isn't approved).
 async function optPlanner(req, store) {
@@ -327,7 +327,7 @@ async function optPlanner(req, store) {
 }
 async function loadPlanner(req, store, { owner = false } = {}) {
   const key = req.headers.get('x-planner-key');
-  if (!key) throw new HttpError(401, 'You need a planner for this. Ask the organiser for a planner link.');
+  if (!key) throw new HttpError(401, 'Only planners can do this. Ask the organiser for a planner link.');
   const hash = await sha256(key);
   const pid = await store.get(K.plannerKey(hash));
   const raw = pid && (await store.get(K.planner(pid)));
@@ -339,12 +339,12 @@ async function loadPlanner(req, store, { owner = false } = {}) {
       if (!d.devices) { d.devices = [{ id: 'd' + rand(6), keyHash: hash, label: 'First device', added: today() }]; d.pending = []; delete d.keyHash; delete d.moveHash; }
     }));
   }
-  if (!p) throw new HttpError(401, 'This device isn’t set up for a planner any more. Open your planner link again.');
+  if (!p) throw new HttpError(401, 'This device doesn’t have planner access any more. Open your planner link again.');
   if (!p.on) throw new HttpError(403, plannerOffMsg);
   if (!p.devices.some((d) => d.keyHash === hash)) {
     const owner = p.role === 'owner' ? null : JSON.parse((await store.get(K.planner(await store.get(K.owner)))) || '{}');
     if (p.pending.some((d) => d.keyHash === hash)) throw new HttpError(403, 'Waiting for approval', { pending: true, name: p.name, ownerName: p.role === 'owner' ? p.name : owner?.name || 'the organiser' });
-    throw new HttpError(401, 'This device was removed from the planner. Open your planner link again to ask for approval.');
+    throw new HttpError(401, 'This device’s planner access was removed. Open your planner link again to ask for approval.');
   }
   if (owner && p.role !== 'owner') throw new HttpError(403, 'Only the organiser can do that.');
   p.thisDevice = p.devices.find((d) => d.keyHash === hash).id;
@@ -504,7 +504,7 @@ async function routeApi(req, env, store, path) {
     const lists = owner.lists.filter((l) => listIds.has(l.id));
     const evIds = Array.isArray(b.events) ? b.events : [];
     const events = owner.events.filter((e) => evIds.includes(e.id));
-    if (owner.shared.length >= LIMITS.shared) bad('Too many planners shared.');
+    if (owner.shared.length >= LIMITS.shared) bad('Too many planners.');
     const m = await createPlanner(store, { role: 'member', name, lists, tpls, events });
     const link = rand(15), sid = 's' + rand(6);
     await store.set(K.link(await sha256(link)), m.id);

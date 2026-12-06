@@ -209,7 +209,7 @@ function render() {
       $('wText').textContent = own ? 'This device is waiting to join your planner. Approve it from a device you already use (Home, at the top), then tap Check again.' : `This device is waiting for ${pendingInfo.ownerName} to approve it for ${pendingInfo.name}’s planner. Let ${pendingInfo.ownerName} know, then tap Check again.`;
     }
     else if (P) { $('wTitle').textContent = 'Plan a get-together'; $('wText').textContent = 'Set up the event, then share the link in your family WhatsApp group. Everyone can RSVP for their household and say what they’re bringing.'; }
-    else { $('wTitle').textContent = 'GitTogether'; $('wText').textContent = plannerOff ? 'Your planner has been turned off, so you can’t set up new events. You can still open event links.' : plannerGone ? 'This device no longer has access to the planner. To ask for access again, open your planner link. You can still open event links.' : 'Open the event link you were sent to RSVP.'; }
+    else { $('wTitle').textContent = 'GitTogether'; $('wText').textContent = plannerOff ? 'You’re no longer a planner, so you can’t set up new events. You can still open event links.' : plannerGone ? 'This device no longer has planner access. To ask for access again, open your planner link. You can still open event links.' : 'Open the event link you were sent to RSVP.'; }
     $('homeEvents').innerHTML = homeEventsHTML();
     return;
   }
@@ -481,14 +481,14 @@ const CGAP = '<span class="cdot gap" aria-hidden="true"></span>';
 const CKEY = '<p class="ckey"><span class="cdot"></span>RSVP contact: replies for the household</p>';
 const VIEWS = {
   redeem() {
-    return head('Welcome', false, 'family') + `<p class="sub">This sets up the organiser’s planner on this device. You can open this link on each of your devices.</p>
+    return head('Welcome', false, 'family') + `<p class="sub">This sets you up as the organiser on this device. You can open this link on each of your devices.</p>
       <div class="note-box">Afterwards, bookmark this page or add it to your Home Screen.</div>
       <label class="f" for="rName">Your name<input id="rName" autocomplete="name" placeholder="Your name" value="${esc(me)}"></label>
       <p class="err" id="rErr"></p>
-      <button type="button" class="btn" id="rGo">Set up my planner</button>`;
+      <button type="button" class="btn" id="rGo">Set me up</button>`;
   },
   pname() {
-    return head('Your planner name', false, 'who') + `<p class="sub">This is the name family members see, for example when a device is waiting for approval. It also becomes your name on events on this device, so use the same name as on your guest lists.</p>
+    return head('Your name', false, 'who') + `<p class="sub">This is the name family members see, for example when a device is waiting for approval. It also becomes your name on events on this device, so use the same name as on your guest lists.</p>
       <label class="f" for="pnIn">Your name<input id="pnIn" value="${esc(P.name)}" autocomplete="name" maxlength="60"></label>
       <p class="err" id="pnErr"></p>
       <button type="button" class="btn" id="pnGo">Save</button>`;
@@ -506,7 +506,7 @@ const VIEWS = {
       <button type="button" class="btn" id="cpGo">Continue</button>`;
   },
   join() {
-    return head('Your planner', false, 'family') + `<p class="sub">Set up your GitTogether planner on this device, so you can create events, guest lists and saved events.</p>
+    return head('Planner setup', false, 'family') + `<p class="sub">Set yourself up as a planner on this device, so you can create events, guest lists and saved events.</p>
       <div class="note-box">The first device you use is ready straight away. Each extra device or browser needs the organiser’s approval. Afterwards, bookmark this page or add it to your Home Screen.</div>
       <p class="err" id="jErr"></p>
       <button type="button" class="btn" id="jGo">Set up on this device</button>`;
@@ -572,7 +572,7 @@ const VIEWS = {
     const need = !!(tp || fl);   // started from saved information: point at what's still missing
     const miss = (v, word) => (need ? ` <span class="pickme"${v ? ' hidden' : ''}>${word}</span>` : '');
     const intro = tm ? `<label class="f" for="tName2">Saved event name<input id="tName2" value="${esc(f.tname)}" placeholder="e.g. Annual potluck" maxlength="120"></label><p class="sub">Every new event made from this starts with these details. The date is picked each time.</p>`
-      : edit ? `<p class="sub">${S.lock ? 'Only the event’s planners can change these.' : 'Anyone invited can change these.'} Tap ✓ to save or ✕ to cancel.</p>`
+      : edit ? `<p class="sub">${S.lock ? 'Only the event’s organiser and co-planners can change these.' : 'Anyone invited can change these.'} Tap ✓ to save or ✕ to cancel.</p>`
       : tp ? `<div class="from-tpl">${logo(tp.icon)}<div><div class="k">New event based on your saved event</div><div class="n">${esc(tp.name)}</div><p>Change anything you like. The saved event itself stays as it is.</p><button type="button" class="recent" id="tplSwitch">Choose something else</button></div></div>`
       : fl ? `<div class="from-tpl">${logo('family')}<div><div class="k">New event for your saved guest list</div><div class="n">${esc(fl.name)}</div><p>${esc(listSize(fl))} invited.</p><button type="button" class="recent" id="tplSwitch">Choose something else</button></div></div>`
       : '';
@@ -719,13 +719,13 @@ const VIEWS = {
     const devRow = (pid, d, mine) => `<div class="dev"><span class="t">${esc(d.label)}</span><span class="m">${d.id === P.thisDevice && mine ? 'This device' : 'Since ' + esc(fmtDay(d.added))}</span>${d.id === P.thisDevice && mine ? '' : `<span class="acts"><button type="button" class="tog2" data-dact="remove" data-pid="${esc(pid)}" data-did="${esc(d.id)}" data-dname="${esc(d.label)}">Remove</button></span>`}</div>`;
     const penRow = (pid, d) => `<div class="dev pend"><span class="t">${esc(d.label)}</span><span class="m">Waiting for approval · ${esc(ago(d.at))}</span><span class="acts"><button type="button" class="tog2 yes" data-dact="approve" data-pid="${esc(pid)}" data-did="${esc(d.id)}">Approve</button><button type="button" class="tog2" data-dact="deny" data-pid="${esc(pid)}" data-did="${esc(d.id)}">Deny</button></span></div>`;
     if (view.code) {
-      return head('Share the planner', false, 'share') + `<p class="sub">${view.who ? `This link is just for ${esc(view.who)}.` : 'This link is just for them.'}</p>
+      return head('Add a planner', false, 'share') + `<p class="sub">${view.who ? `This link is just for ${esc(view.who)}.` : 'This link is just for them.'}</p>
         ${linkBlock(`${BASE}?p=${view.code}`)}
         <div class="note-box" style="margin-top:14px">The first device ${esc(view.who || 'they')} open${view.who ? 's' : ''} it on is ready straight away. Any other device or browser asks you first, and you approve it on your Home.</div>
         <button type="button" class="btn" id="pDone">Done</button>`;
     }
     const shared = P.shared || [];
-    return head('Share the planner', false, 'share') + `<p class="sub">Gives one family member their own planner for setting up events. Only you can do this.</p>
+    return head('Add a planner', false, 'share') + `<p class="sub">Makes a family member a planner, so they can set up their own events. Only you can do this.</p>
       <label class="f" for="pWho">Who is it for?<input id="pWho" value="${esc(view.who)}" placeholder="e.g. Aunt Mary" autocomplete="off" maxlength="60"></label>
       <label class="f" for="pContact">Email or phone <span class="opt">(optional, just for your list)</span><input id="pContact" value="${esc(view.contact || '')}" autocomplete="off" autocapitalize="off" maxlength="100"></label>
       <div class="lbl big">What to give them</div>
@@ -736,7 +736,7 @@ const VIEWS = {
       <p class="sub" style="margin:10px 0 0">Guest lists and saved events are copied, so changes they make won’t affect yours. A saved event brings its guest lists with it. Events you pick appear in their “Your events”.${inc.length ? '' : ''}</p>
       <p class="err" id="pErr"></p>
       <button type="button" class="btn" id="pCreate" style="margin-top:8px">Create their planner link</button>
-      <div class="lbl big" style="margin-top:30px">People with a planner</div>
+      <div class="lbl big" style="margin-top:30px">Planners</div>
       ${shared.map((x) => `<div class="pcard${x.on ? '' : ' off'}">
         <div class="ph"><span class="t">${esc(x.name)}</span><span class="m">${[x.contact, !x.on ? 'Turned off' : x.devices.length ? pl(x.devices.length, 'device') : 'Link not opened yet'].filter(Boolean).map(esc).join(' · ')}</span></div>
         ${x.pending.map((d) => penRow(x.plannerId, d)).join('')}${x.devices.map((d) => devRow(x.plannerId, d)).join('')}
@@ -1302,7 +1302,7 @@ document.addEventListener('click', async (e) => {
   if (ds.dact) {
     const act = ds.dact;
     const run = async () => { try { P = await api('POST', '/api/devices', { pid: ds.pid, did: ds.did, action: act }); if (view) redraw(); render(); snack(act === 'approve' ? 'Approved' : act === 'deny' ? 'Request turned down' : 'Device removed'); } catch (err) { snack(err.message); } };
-    if (act === 'remove') return confirmBox(`Remove ${ds.dname}?`, 'That device won’t be able to use the planner any more. Opening the planner link there again will ask for your approval.', 'Remove', run);
+    if (act === 'remove') return confirmBox(`Remove ${ds.dname}?`, 'That device won’t have planner access any more. Opening the planner link there again will ask for your approval.', 'Remove', run);
     return run();
   }
   if (view?.type === 'copin' && t.id === 'cpGo') {
@@ -1322,7 +1322,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   if (t.id === 'checkBtn') {
-    try { P = await api('GET', '/api/me'); pendingInfo = null; render(); snack(`Approved. Your planner is ready${P.name ? ', ' + P.name : ''}`); }
+    try { P = await api('GET', '/api/me'); pendingInfo = null; render(); snack(`Approved. You’re set up as a planner${P.name ? ', ' + P.name : ''}`); }
     catch (err) { if (err.status === 401) { PK = ''; store.del('potluck-planner'); pendingInfo = null; plannerGone = true; render(); } else snack(err.data?.pending ? 'Still waiting for approval' : err.message); }
     return;
   }
@@ -1339,7 +1339,7 @@ document.addEventListener('click', async (e) => {
     try {
       const r = await api('POST', '/api/join', { code: view.code, device: deviceLabel() });
       setPlanner(r); go(BASE, true); close(); render();
-      snack(r.status === 'pending' ? 'Request sent. Waiting for approval' : `Your planner is ready${P.name ? ', ' + P.name : ''}`);
+      snack(r.status === 'pending' ? 'Request sent. Waiting for approval' : `You’re set up as a planner${P.name ? ', ' + P.name : ''}`);
     } catch (err) { $('jErr').textContent = err.message; } finally { busy = false; }
     return;
   }
@@ -1351,7 +1351,7 @@ document.addEventListener('click', async (e) => {
       if (name) { me = name; store.set('potluck-me', me); }
       setPlanner(r);
       go(BASE, true);
-      close(); render(); snack(r.recovered ? `Your planner is back${P.name ? ', ' + P.name : ''}. Any other copy has stopped working.` : `Your planner is ready${P.name ? ', ' + P.name : ''}`);
+      close(); render(); snack(r.recovered ? `Your planner access is back${P.name ? ', ' + P.name : ''}. Any other copy has stopped working.` : `You’re set up as a planner${P.name ? ', ' + P.name : ''}`);
     } catch (err) { $('rErr').textContent = err.message; } finally { busy = false; }
     return;
   }
@@ -1374,7 +1374,7 @@ document.addEventListener('click', async (e) => {
     if (ds.sp) {
       const act = ds.spa, x = (P.shared || []).find((y) => y.id === ds.sp);
       const go = async () => { try { P = await api('POST', `/api/shared/${ds.sp}`, { action: act }); redraw(); } catch (err) { snack(err.message); } };
-      if (act === 'off') return confirmBox(`Turn off ${x.name}’s planner?`, 'They won’t be able to set up new events or use their guest lists and saved events. Events they already set up keep working.', 'Turn off', go);
+      if (act === 'off') return confirmBox(`Stop ${x.name} being a planner?`, 'They won’t be able to set up new events or use their guest lists and saved events. Events they already set up keep working.', 'Turn off', go);
       return go();
     }
     const groupIds = (k) => (k === 'lists' ? lists() : k === 'tpls' ? tpls() : P.events || []).map((x) => x.id);
