@@ -214,7 +214,8 @@ textarea{min-height:64px;resize:vertical}
 .menu h3{font-size:16px;font-weight:600;color:var(--soft);margin:22px 0 4px;display:flex;justify-content:space-between}
 .menu ul{list-style:none;margin:0;padding:0}
 .menu li{padding:10px 0;border-bottom:1px solid var(--win-line);font-size:18px;display:flex;justify-content:space-between;gap:10px}
-.menu li span:last-child{color:var(--soft);white-space:nowrap}
+.menu li span:first-child{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+.menu li span:last-child{color:var(--soft);flex:0 0 auto;max-width:60%;text-align:right;overflow-wrap:anywhere}
 .mcat{display:flex;align-items:center;gap:10px;width:100%;margin-top:10px;padding:10px 12px;border:1.5px solid var(--win-line);border-radius:14px;background:var(--win-field);font:inherit;font-size:17px;color:var(--ink);cursor:pointer;text-align:left;min-height:48px}
 .mcat .mn{font-weight:600;flex:1}
 .mcat .ml{color:var(--soft);font-size:15px}
