@@ -631,7 +631,7 @@ const VIEWS = {
   guests() {
     const how = view.how === 'scratch' ? 'Starting over with an empty list. ' : view.how === 'pick' ? 'Filled in from the guest lists you picked. People already on the event keep their answers. ' : '';
     return ehead('Guest list', S.icon, 'Keep these guest list changes') + `<div class="note-box" style="margin:4px 0 12px"><b>Changes to guests affect their RSVPs and the dishes they’re bringing.</b> Anyone you remove loses their RSVP and dishes.</div>
-      <p class="sub">${how}<span id="gCount">${guestCount()}</span>. Tap ✓ to keep these changes and go back to Edit event, then ✓ there to save. Tap ✕ to go back without them.</p>
+      <p class="sub">${how}<span id="gCount">${guestCount()}</span>. Tap ✓ to keep these changes and go back to Edit event, then ✓ there to save. Tap ✕ to go back without changes.</p>
       <div id="gHH">${guestRowsHTML()}</div><button type="button" class="plus" id="gAddHH">+ Add a household</button><p class="err" id="guErr"></p>`;
   },
   reset() {
