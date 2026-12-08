@@ -38,6 +38,12 @@ const eventLink = (id) => `${BASE}?e=${id}`;
 // Change the address bar without reloading (ignored where the browser doesn't allow it).
 const go = (url, replace) => { try { history[replace ? 'replaceState' : 'pushState'](null, '', url + location.hash); } catch {} };
 const lists = () => P?.lists || [];
+// Every event's guest list has a name. Event guest lists show in Guest lists; reusing one always makes a copy.
+const evLists = () => P?.events || [];
+const gName = (d) => (d?.gname || '').trim() || `${d?.event?.title || d?.title || 'Event'} guests`;
+const XL = new Map(); // event guest lists copied in for a new event, keyed by a made-up list id
+const findList = (id) => lists().find((l) => l.id === id) || XL.get(id);
+const listNames = (ids) => ids.map((id) => findList(id)?.name).filter(Boolean).join(' + ');
 const tpls = () => P?.tpls || [];
 const isOwner = () => P?.role === 'owner';
 
@@ -568,13 +574,13 @@ const VIEWS = {
     const f = view.f, edit = view.mode === 'edit', e = f.vals || (edit ? S.event : { title: '', date: '', time: '', place: '', host: me, details: '' });
     const tm = view.mode === 'tpl';
     const tp = !edit && !tm && f.tpl && tpls().find((t) => t.id === f.tpl);
-    const fl = !edit && !tm && !tp && f.fromList && lists().find((l) => l.id === f.fromList);
+    const fl = !edit && !tm && !tp && f.fromList && findList(f.fromList);
     const need = !!(tp || fl);   // started from saved information: point at what's still missing
     const miss = (v, word) => (need ? ` <span class="pickme"${v ? ' hidden' : ''}>${word}</span>` : '');
     const intro = tm ? `<label class="f" for="tName2">Saved event name<input id="tName2" value="${esc(f.tname)}" placeholder="e.g. Annual potluck" maxlength="120"></label><p class="sub">Every new event made from this starts with these details. The date is picked each time.</p>`
       : edit ? `<p class="sub">${S.lock ? 'Only the event’s organiser and co-planners can change these.' : 'Anyone invited can change these.'} Tap ✓ to save or ✕ to cancel.</p>`
       : tp ? `<div class="from-tpl">${logo(tp.icon)}<div><div class="k">New event based on your saved event</div><div class="n">${esc(tp.name)}</div><p>Change anything you like. The saved event itself stays as it is.</p><button type="button" class="recent" id="tplSwitch">Choose something else</button></div></div>`
-      : fl ? `<div class="from-tpl">${logo('family')}<div><div class="k">New event for your saved guest list</div><div class="n">${esc(fl.name)}</div><p>${esc(listSize(fl))} invited.</p><button type="button" class="recent" id="tplSwitch">Choose something else</button></div></div>`
+      : fl ? `<div class="from-tpl">${logo('family')}<div><div class="k">${XL.has(fl.id) ? 'New event with a copy of this guest list' : 'New event for your saved guest list'}</div><div class="n">${esc(fl.name)}</div><p>${esc(listSize(fl))} invited.</p><button type="button" class="recent" id="tplSwitch">Choose something else</button></div></div>`
       : '';
     const stepN = f.path === 'direct' || f.path === 'tplv' ? 1 : f.path === 'saved' ? 3 : 2;
     const stepTop = edit || tm ? '' : tp ? stepbar(stepN, 'Pick a date and check the details', 'Guests come from the saved event’s guest list. You can replace it below.')
@@ -620,17 +626,18 @@ const VIEWS = {
     const card = (go, k, t, m) => `<button type="button" class="choice" data-start="${go}">${logo(k)}<span class="c"><span class="t">${t}</span><span class="m">${m}</span></span><span class="go" aria-hidden="true">›</span></button>`;
     return head('Set up event', false, 'potluck') + stepbar(1, 'Choose how to start', 'A blank event, or one filled in from your saved events and guest lists.') + `
       ${card('new', 'potluck', 'New event', 'Start with a blank event and fill in everything yourself')}
-      ${card('saved', 'family', 'From saved information', `Start from ${[tpls().length ? pl(tpls().length, 'saved event') : '', lists().length ? pl(lists().length, 'saved guest list') : ''].filter(Boolean).join(' or ')}. You add whatever is missing.`)}`;
+      ${card('saved', 'family', 'From saved information', `Start from ${[tpls().length ? pl(tpls().length, 'saved event') : '', (lists().length + evLists().length) ? pl(lists().length + evLists().length, 'guest list') : ''].filter(Boolean).join(' or ')}. You add whatever is missing.`)}`;
   },
   startSaved() {
     const card = (attr, id, k, t, m) => `<button type="button" class="choice" ${attr}="${esc(id)}">${logo(k)}<span class="c"><span class="t">${esc(t)}</span><span class="m">${esc(m)}</span></span><span class="go" aria-hidden="true">›</span></button>`;
     return head('From saved information', true, 'family') + stepbar(2, 'Pick what to start from', 'Only what’s saved is filled in. You’ll add the rest in the next step.') + `
       ${tpls().length ? `<div class="lbl big" style="margin-top:4px">Start from a saved event</div><p class="sub" style="margin:0 0 8px">Fills in everything except the date.</p>${tpls().map((t) => card('data-usetpl', t.id, t.icon, t.name, tplSummary(t))).join('')}` : ''}
-      ${lists().length ? `<div class="lbl big">Start from a saved guest list</div><p class="sub" style="margin:0 0 8px">Fills in who’s invited. You add the event details.</p>${lists().map((l) => card('data-uselist', l.id, 'family', l.name, listSize(l))).join('')}` : ''}`;
+      ${lists().length ? `<div class="lbl big">Start from a saved guest list</div><p class="sub" style="margin:0 0 8px">Fills in who’s invited. You add the event details.</p>${lists().map((l) => card('data-uselist', l.id, 'family', l.name, listSize(l))).join('')}` : ''}
+      ${evLists().length ? `<div class="lbl big">Start from an event’s guest list</div><p class="sub" style="margin:0 0 8px">Uses a copy, so the other event isn’t changed.</p>${evLists().map((e) => card('data-useev', e.id, 'family', gName(e), 'From ' + e.title)).join('')}` : ''}`;
   },
   guests() {
     const how = view.how === 'scratch' ? 'Starting over with an empty list. ' : view.how === 'pick' ? 'Filled in from the guest lists you picked. People already on the event keep their answers. ' : '';
-    return ehead('Guest list', S.icon, 'Keep these guest list changes') + `<div class="note-box" style="margin:4px 0 12px"><b>Changes to guests affect their RSVPs and the dishes they’re bringing.</b> Anyone you remove loses their RSVP and dishes.</div>
+    return ehead('Guest list', S.icon, 'Keep these guest list changes') + `<label class="f" for="gName">Guest list name<input id="gName" value="${esc(view.f.gname)}" maxlength="120"></label><p class="sub" style="margin:-4px 0 12px">You’ll find it under Guest lists on the home page.</p><div class="note-box" style="margin:4px 0 12px"><b>Changes to guests affect their RSVPs and the dishes they’re bringing.</b> Anyone you remove loses their RSVP and dishes.</div>
       <p class="sub">${how}<span id="gCount">${guestCount()}</span>. Tap ✓ to keep these changes and go back to Edit event, then ✓ there to save. Tap ✕ to go back without changes.</p>
       <div id="gHH">${guestRowsHTML()}</div><button type="button" class="plus" id="gAddHH">+ Add a household</button><p class="err" id="guErr"></p>`;
   },
@@ -700,7 +707,20 @@ const VIEWS = {
     return head('Guest lists', !!view.back, 'family') + `<p class="sub">Saved groups of people you usually invite. Pick one when you set up an event and everyone on it is added as “no reply yet”.</p>
       <button type="button" class="plus" id="newList" style="border-top:1px solid var(--win-line)">+ New guest list</button>
       ${lists().map((l) => `<button type="button" class="d" data-lid="${esc(l.id)}"><div class="t">${esc(l.name)}</div><div class="m">${esc(listSize(l))} · ${esc(l.households.map((h) => h[0]?.name).filter(Boolean).slice(0, 4).join(', '))}${l.households.length > 4 ? '…' : ''}</div></button>`).join('') || '<p class="sub" style="margin-top:12px">No saved lists yet.</p>'}
-      ${S && S.households.length ? '<button type="button" class="plus" id="listFromEvent">+ New list from this event’s guests</button>' : ''}`;
+      ${S && S.households.length ? '<button type="button" class="plus" id="listFromEvent">+ New list from this event’s guests</button>' : ''}
+      ${evLists().length ? `<div class="lbl big" style="margin-top:26px">Guest lists in your events</div><p class="sub" style="margin:0 0 6px">Each event keeps its own guest list. Change it from the event’s Edit event. Using one for a new event makes a copy.</p>
+      ${evLists().map((e) => `<button type="button" class="d" data-elist="${esc(e.id)}"><div class="t">${esc(gName(e))}</div><div class="m">From the event ${esc(e.title)}${e.date ? ' · ' + esc(fmtWhen({ date: e.date })) : ''}</div></button>`).join('')}` : ''}`;
+  },
+  elist() {
+    const d = view.doc, e = evLists().find((x) => x.id === view.eid) || {};
+    if (!d) return head(gName(e), true, 'family') + `<p class="sub" id="elMsg">${view.err ? esc(view.err) : 'Loading…'}</p>`;
+    const n = d.households.reduce((a, h) => a + h.people.length, 0);
+    return head(gName(d), true, 'family') + `<p class="sub">From the event <b>${esc(d.event.title)}</b>${d.event.date ? ' · ' + esc(fmtWhen(d.event)) : ''}. ${pl(d.households.length, 'household')} · ${pl(n, 'person', 'people')}.</p>
+      <ul class="rslist">${d.households.map((h) => `<li>${esc(h.people.map((p) => p.name).join(', '))}</li>`).join('') || '<li>No one on this guest list yet.</li>'}</ul>
+      <button type="button" class="btn" id="elNew" style="margin-top:14px">Use a copy for a new event</button>
+      <button type="button" class="btn sec" id="elCopy" style="margin-top:10px">Save a copy to my guest lists</button>
+      <button type="button" class="btn sec" id="elOpen" style="margin-top:10px">Open the event</button>
+      <p class="sub" style="margin-top:12px">To change who’s on it, open the event and tap Edit event, then Edit guest list.</p>`;
   },
   list() {
     const L = view.draft;
@@ -756,7 +776,7 @@ function catRowsHTML() {
     <div class="step" role="group" aria-label="How many wanted"><button type="button" data-step="${i}" data-delta="-1" aria-label="Fewer">−</button><span>${c.target || 'Any'}</span><button type="button" data-step="${i}" data-delta="1" aria-label="More">+</button></div>
   </div>`).join('');
 }
-function openSetup() { if (tpls().length || lists().length) return open({ type: 'start' }); openBlank('direct'); }
+function openSetup() { if (tpls().length || lists().length || evLists().length) return open({ type: 'start' }); openBlank('direct'); }
 function openBlank(path = 'new') { open({ type: 'ev', mode: 'setup', form: true, f: { path, lists: [], icon: 'potluck', cats: DEFAULT_CATS.map((c) => ({ ...c, id: null })), acc: newAccess() } }); }
 const newAccess = () => ({ lock: false, pinOn: false, pin: '', co: [], coRm: [] });
 function tplChanges() {
@@ -835,7 +855,7 @@ const guestCount = () => { const hh = view.f.hh, n = hh.reduce((a, h) => a + h.p
 // Edit guest list: choose a different saved list, edit the current one, or start over. Nothing is saved until ✓.
 function guestSecHTML() {
   const f = view.f, m = f.gmode || '';
-  const top = `<p class="sub" style="margin:0 0 10px"><span id="gCount">${guestCount()}</span>. Changes here are for this event only. Saved guest lists aren’t changed.</p>`;
+  const top = `<p style="margin:0 0 4px;font-weight:600">${esc(f.gname || gName(S))}</p><p class="sub" style="margin:0 0 10px"><span id="gCount">${guestCount()}</span>. Changes here are for this event only. Saved guest lists aren’t changed.</p>`;
   const more = '<div class="rmore"><button type="button" data-gm="menu">Other guest list options</button></div>';
   const opt = (k, t, d) => `<button type="button" class="opt" data-gm="${k}"><span><b>${t}</b><br><small>${d}</small></span></button>`;
   if (!m) return top + (f.gChanged ? '<p class="note-box" style="margin:0 0 10px">Guest list changed. It’s saved when you tap ✓ for the event.</p>' : '') + '<button type="button" class="btn sec" id="gEdit">Edit guest list</button>';
@@ -845,11 +865,12 @@ function guestSecHTML() {
   return top + '<button type="button" class="btn sec" id="gEdit">Edit guest list</button>';
 }
 // The guest list editor, on its own page. ✓ keeps the changes and goes back to Edit event; the event's ✓ saves them.
-function openGuests(hh, how) { const ev = view; captureEv(); open({ type: 'guests', form: true, how, f: { hh: clone(hh) }, orig: clone(hh), back: ev, ev }); }
+function openGuests(hh, how, name) { const ev = view; captureEv(); const gname = name || ev.f.gname || gName(S); open({ type: 'guests', form: true, how, f: { hh: clone(hh), gname }, orig: clone(hh), oname: ev.f.gname || gName(S), back: ev, ev }); }
 function applyGuests() {
   const hh = view.f.hh.filter((h) => h.people.length);
   if (hh.some((h) => h.people.some((p) => !p.name.trim()))) return void ($('guErr').textContent = 'Every guest needs a name.');
-  const ev = view.ev; ev.f.hh = hh; ev.f.gmode = ''; ev.f.gChanged = JSON.stringify(hh) !== JSON.stringify(S.households); open(ev);
+  const nm = ($('gName')?.value || '').trim(); if (!nm) return void ($('guErr').textContent = 'Give the guest list a name.');
+  const ev = view.ev; ev.f.hh = hh; ev.f.gname = nm; ev.f.gmode = ''; ev.f.gChanged = JSON.stringify(hh) !== JSON.stringify(S.households) || nm !== gName(S); open(ev);
 }
 // Same rule as the server: people found by name keep their answers, and their household keeps its id (and dishes).
 function mergeGuests(cur, target) {
@@ -926,7 +947,7 @@ function fromLists(ids, existing) {
   const key = (n) => n.trim().toLowerCase(), where = new Map(), out = [], joins = [];
   existing.forEach((h) => h.people.forEach((p) => where.set(key(p.name), { h, isNew: false })));
   ids.forEach((id) => {
-    const l = lists().find((x) => x.id === id); if (!l) return;
+    const l = findList(id); if (!l) return;
     l.households.forEach((hh) => {
       const named = hh.filter((p) => p.name.trim()), missing = named.filter((p) => !where.has(key(p.name)));
       if (!missing.length) return;
@@ -979,7 +1000,7 @@ async function saveEvent() {
         if (hi >= 0) { households[hi].people.find((p) => p.name.toLowerCase() === hk).status = 'going'; if (hi > 0) households.unshift(households.splice(hi, 1)[0]); }
         else if (!households.length) households.push({ id: uid(), note: '', people: [{ id: uid(), name: E.host, status: 'going', kid: false }] });
       }
-      const doc = await api('POST', '/api/events', { event: E, icon: f.icon, cats: cats.map(({ name, target }) => ({ name, target })), households, lists: f.lists, who: me, lock: !!f.acc?.lock, pin: f.acc?.lock && f.acc.pinOn ? f.acc.pin.trim() : '' });
+      const doc = await api('POST', '/api/events', { event: E, icon: f.icon, cats: cats.map(({ name, target }) => ({ name, target })), households, lists: f.lists.filter((id) => !XL.has(id)), gname: listNames(f.lists) || `${E.title} guests`, who: me, lock: !!f.acc?.lock, pin: f.acc?.lock && f.acc.pinOn ? f.acc.pin.trim() : '' });
       S = doc; EID = doc.id; remember(doc); loadErr = '';
       go(eventLink(doc.id));
       P = await api('GET', '/api/me').catch(() => P);
@@ -987,7 +1008,7 @@ async function saveEvent() {
       if (tc && tc.L.length && (f.tplSave === 'update' || f.tplSave === 'new')) {
         const upd = f.tplSave === 'update';
         const name = upd ? tc.t.name : ((f.tplNewName ?? tc.t.name + ' (new)').trim() || E.title);
-        const tpl = { id: upd ? tc.t.id : 't' + uid(), name, icon: f.icon, event: { title: E.title, time: E.time, place: E.place, host: E.host, details: E.details }, cats: cats.map(({ name: n, target }) => ({ name: n, target })), lists: [...f.lists] };
+        const tpl = { id: upd ? tc.t.id : 't' + uid(), name, icon: f.icon, event: { title: E.title, time: E.time, place: E.place, host: E.host, details: E.details }, cats: cats.map(({ name: n, target }) => ({ name: n, target })), lists: f.lists.filter((id) => !XL.has(id)) };
         const next = clone(tpls()), i = next.findIndex((x) => x.id === tpl.id);
         if (i >= 0) next[i] = tpl; else next.push(tpl);
         try { await saveTpls(next); note = upd ? `Saved event \u201c${name}\u201d updated with your changes.` : `Your changes are saved as \u201c${name}\u201d.`; }
@@ -1027,9 +1048,11 @@ async function saveEvent() {
     parts.push(...g.parts);
     const a = f.acc ? accessOps(f.acc) : { ops: [], parts: [] };
     parts.push(...a.parts);
-    if (!parts.length && !a.ops.length) { close(); return snack('No changes'); }
-    const ops = [{ op: 'event.set', fields: E, icon: f.icon, cats: cats.map((c) => (c.id ? c : { name: c.name, target: c.target })), lists: [...new Set([...(S.lists || []), ...f.lists])] }, ...g.ops, ...a.ops];
-    await send(ops, `updated the event: ${parts.join('; ') || 'changed the co-planner settings'}`);
+    const gn = f.gname != null && f.gname.trim() && f.gname.trim() !== gName(S) ? f.gname.trim() : null;
+    if (!parts.length && !a.ops.length && !gn) { close(); return snack('No changes'); }
+    const ops = [{ op: 'event.set', fields: E, icon: f.icon, ...(gn ? { gname: gn } : {}), cats: cats.map((c) => (c.id ? c : { name: c.name, target: c.target })), lists: [...new Set([...(S.lists || []), ...f.lists])] }, ...g.ops, ...a.ops];
+    await send(ops, parts.length ? `updated the event: ${parts.join('; ')}` : a.ops.length ? 'updated the event: changed the co-planner settings' : `renamed the guest list “${gn}”`);
+    P = await api('GET', '/api/me').catch(() => P);
     close(); if (parts.length) openShare(parts); else snack('Saved');
   } catch (e) { err(e.message); } finally { busy = false; }
 }
@@ -1137,7 +1160,19 @@ function openShare(lines) { open({ type: 'share', lines }); }
 // ---------- guest lists and saved events (stored with your planner) ----------
 const listSize = (l) => `${pl(l.households.length, 'household')} · ${pl(l.households.flat().length, 'person', 'people')}`;
 function openList(l, back) { const d = l ? clone(l) : { id: 'l' + uid(), name: '', households: [[]] }; open({ type: 'list', isNew: !l || !lists().some((x) => x.id === l.id), draft: d, orig: clone(d), back }); }
-function listFromEvent(back, hh = S.households) { openList({ id: 'l' + uid(), name: `${S.event.title} guests`, households: hh.filter((h) => h.people.length).map((h) => h.people.map((p) => ({ name: p.name, ...(p.kid ? { kid: true } : {}) }))) }, back); }
+// Copy an event's guest list into a new event (never shared between events).
+async function useEvList(eid) {
+  let d; try { d = await api('GET', `/api/events/${eid}`); } catch (e) { return snack(e.message); }
+  const id = 'x' + uid();
+  XL.set(id, { id, name: gName(d), households: d.households.filter((h) => h.people.length).map((h) => h.people.map((p) => ({ name: p.name, ...(p.kid ? { kid: true } : {}) }))) });
+  openBlank('saved'); view.f.fromList = id; view.f.lists = [id]; open(view);
+}
+async function openEvList(eid, back) {
+  const v = { type: 'elist', eid, back }; open(v);
+  try { v.doc = await api('GET', `/api/events/${eid}`); } catch (e) { v.err = e.message; }
+  if (view === v) redraw(true);
+}
+function listFromEvent(back, hh = S.households, name = `${S.event.title} guests`) { openList({ id: 'l' + uid(), name, households: hh.filter((h) => h.people.length).map((h) => h.people.map((p) => ({ name: p.name, ...(p.kid ? { kid: true } : {}) }))) }, back); }
 async function saveLists(next) { P = await api('PUT', '/api/me/lists', { lists: next }); }
 async function saveTpls(next) { P = await api('PUT', '/api/me/tpls', { tpls: next }); }
 async function saveList() {
@@ -1228,7 +1263,7 @@ function confirmBox(title, msg, okLabel, onOk) {
 }
 function cancelEdit() {
   const v = view; if (!v) return;
-  const dirty = v.type === 'guests' ? JSON.stringify(v.f.hh) !== JSON.stringify(v.orig) : v.type === 'ev' ? evDirty() : (v.type === 'list' || v.type === 'tpl') ? (v.type === 'tpl' && v.isNew) || JSON.stringify(v.draft) !== JSON.stringify(v.orig) : (v.isNew || JSON.stringify(v.draft) !== JSON.stringify(v.orig));
+  const dirty = v.type === 'guests' ? JSON.stringify(v.f.hh) !== JSON.stringify(v.orig) || ($('gName')?.value || '').trim() !== v.oname : v.type === 'ev' ? evDirty() : (v.type === 'list' || v.type === 'tpl') ? (v.type === 'tpl' && v.isNew) || JSON.stringify(v.draft) !== JSON.stringify(v.orig) : (v.isNew || JSON.stringify(v.draft) !== JSON.stringify(v.orig));
   if (!dirty) return backOrClose();
   confirmBox(v.isNew && v.type === 'h' ? 'Discard this RSVP?' : 'Discard your changes?',
     v.type === 'tpl' ? (v.isNew ? 'This saved event hasn’t been saved yet.' : 'Your changes to this saved event haven’t been saved and will be lost.')
@@ -1394,6 +1429,7 @@ document.addEventListener('click', async (e) => {
     if (ds.lid) return openList(lists().find((l) => l.id === ds.lid), view);
     if (t.id === 'newList') return openList(null, view);
     if (t.id === 'listFromEvent') return listFromEvent(view);
+    if (ds.elist) return openEvList(ds.elist, view);
   }
   if (view?.type === 'list') {
     const L = view.draft, ix = (k) => k.split(':').map(Number);
@@ -1413,8 +1449,15 @@ document.addEventListener('click', async (e) => {
     }
   }
   if (view?.type === 'start' && ds.start) return ds.start === 'new' ? openBlank('new') : open({ type: 'startSaved', back: { type: 'start' } });
+  if (view?.type === 'elist' && view.doc) {
+    const d = view.doc;
+    if (t.id === 'elNew') return useEvList(d.id);
+    if (t.id === 'elCopy') return listFromEvent(view, d.households, gName(d));
+    if (t.id === 'elOpen') { close(); EID = d.id; go(eventLink(EID)); await loadEvent(); render(); $('app').scrollTop = 0; if (needWho()) open({ type: 'who' }); return; }
+  }
   if (view?.type === 'startSaved') {
     if (ds.usetpl) { const tp = tpls().find((x) => x.id === ds.usetpl); openBlank('saved'); if (tp) applyTpl(tp); return; }
+    if (ds.useev) return useEvList(ds.useev);
     if (ds.uselist) { openBlank('saved'); view.f.fromList = ds.uselist; view.f.lists = [ds.uselist]; return open(view); }
   }
   if (view?.f?.acc) {
@@ -1475,7 +1518,7 @@ document.addEventListener('click', async (e) => {
       if (ds.gm === 'usepick') {
         if (!(f.gpick || []).length) return void ($('gPickErr').textContent = 'Pick at least one guest list.');
         const target = fromLists(f.gpick, []).map((h) => ({ id: h.id, note: h.note, people: h.people }));
-        f.gmode = ''; return openGuests(mergeGuests(f.hh, target), 'pick');
+        f.gmode = ''; return openGuests(mergeGuests(f.hh, target), 'pick', listNames(f.gpick));
       }
       f.gmode = ds.gm; return redrawGSec();
     }

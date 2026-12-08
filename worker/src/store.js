@@ -72,6 +72,8 @@ export function memoryStore(map) {
 
 // Cloudflare D1 (SQLite): one key/value table, created automatically on first use.
 const d1Ready = new WeakMap(); // per database: has the table been created yet?
+// D1 sometimes drops a request for a moment. Reads are safe to repeat, so a failed read is tried once more.
+const again = async (fn) => { try { return await fn(); } catch { await new Promise((r) => setTimeout(r, 150)); return fn(); } };
 export function d1Store(db) {
   const now = () => Date.now();
   const exp = (ttl) => (ttl > 0 ? now() + ttl * 1000 : null);
@@ -83,7 +85,7 @@ export function d1Store(db) {
   const clearExpired = (key) => db.prepare('DELETE FROM kv WHERE key = ? AND expires IS NOT NULL AND expires <= ?').bind(key, now()).run();
   const changed = (r) => (r?.meta?.changes ?? 0) > 0;
   return {
-    async get(key) { await ready(); return live(await db.prepare('SELECT value, expires FROM kv WHERE key = ?').bind(key).first()); },
+    async get(key) { return again(async () => { await ready(); return live(await db.prepare('SELECT value, expires FROM kv WHERE key = ?').bind(key).first()); }); },
     async set(key, value, ttl = 0) {
       await ready();
       await db.prepare('INSERT INTO kv (key, value, expires) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires = excluded.expires').bind(key, String(value), exp(ttl)).run();

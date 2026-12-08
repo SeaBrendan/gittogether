@@ -213,7 +213,13 @@ test('event edits update the creator’s event list; CORS only for the allowed o
   const ev = await call('POST', '/api/events', { event: { title: 'Lunch', date: '2027-01-02' }, cats: CATS }, ok);
   await call('POST', `/api/events/${ev.data.id}/ops`, { ops: [{ op: 'event.set', fields: { title: 'Long lunch', date: '2027-01-03' }, icon: 'dinner' }] });
   const me = await call('GET', '/api/me', null, ok);
-  assert.deepEqual(me.data.events[0], { id: ev.data.id, title: 'Long lunch', date: '2027-01-03' });
+  assert.deepEqual(me.data.events[0], { id: ev.data.id, title: 'Long lunch', date: '2027-01-03', gname: '' });
+  // The event's guest list name is kept on the event and in the planner's event list.
+  await call('POST', `/api/events/${ev.data.id}/ops`, { ops: [{ op: 'event.set', gname: 'Lunch crowd' }] });
+  assert.equal((await call('GET', `/api/events/${ev.data.id}`)).data.gname, 'Lunch crowd');
+  assert.equal((await call('GET', '/api/me', null, ok)).data.events[0].gname, 'Lunch crowd');
+  const ev2 = await call('POST', '/api/events', { event: { title: 'Tea' }, cats: CATS, gname: 'Family' }, ok);
+  assert.equal(ev2.data.gname, 'Family');
 
   const allowed = await call('GET', `/api/events/${ev.data.id}`, null, null, 'https://family.github.io');
   assert.equal(allowed.headers.get('access-control-allow-origin'), 'https://family.github.io');

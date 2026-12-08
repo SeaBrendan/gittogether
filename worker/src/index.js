@@ -261,6 +261,7 @@ export function applyOps(doc, ops) {
       case 'event.set': {
         if (o.fields) doc.event = vEvent({ ...doc.event, ...o.fields });
         if (o.icon) doc.icon = vIcon(o.icon);
+        if (typeof o.gname === 'string') doc.gname = text(o.gname, LIMITS.title, 'Guest list name');
         if (o.cats) {
           const cats = vCats(o.cats);
           for (const c of doc.cats.filter((c) => !cats.some((n) => n.id === c.id))) {
@@ -559,12 +560,13 @@ async function routeApi(req, env, store, path) {
       event: vEvent(b.event), icon: vIcon(b.icon || 'potluck'), cats: vCats(b.cats),
       lists: (Array.isArray(b.lists) ? b.lists : []).filter((x) => typeof x === 'string' && ID_RE.test(x)).slice(0, 20),
       households, dishes: [], origGuests: JSON.parse(JSON.stringify(households)),
+      gname: text(b.gname, LIMITS.title, 'Guest list name'),
       history: [{ t: Date.now(), who: text(b.who, LIMITS.name, 'Name') || p.name, text: 'set up the event' }],
       lock: !!b.lock, pin: b.lock ? vPin(b.pin) : '', co: [],
     };
     if (!(await store.cas(K.event(doc.id), null, JSON.stringify(doc), eventTtl(doc)))) throw new HttpError(409, 'Please try again');
     await update(store, K.planner(p.id), (d) => {
-      d.events = [{ id: doc.id, title: doc.event.title, date: doc.event.date }, ...d.events].slice(0, LIMITS.events);
+      d.events = [{ id: doc.id, title: doc.event.title, date: doc.event.date, gname: doc.gname || '' }, ...d.events].slice(0, LIMITS.events);
     }).catch(() => {});
     return json(eventView(doc, p), 201);
   }
@@ -575,7 +577,7 @@ async function routeApi(req, env, store, path) {
     if (!raw) throw new HttpError(404, 'Not found');
     const ev = JSON.parse(raw);
     const { doc } = await update(store, K.planner(p.id), (d) => {
-      if (!d.events.some((x) => x.id === ev.id)) d.events = [{ id: ev.id, title: ev.event.title, date: ev.event.date }, ...d.events].slice(0, LIMITS.events);
+      if (!d.events.some((x) => x.id === ev.id)) d.events = [{ id: ev.id, title: ev.event.title, date: ev.event.date, gname: ev.gname || '' }, ...d.events].slice(0, LIMITS.events);
     });
     if (ev.by !== p.id) await update(store, K.event(ev.id), (d) => {
       d.planners ||= [];
@@ -596,7 +598,7 @@ async function routeApi(req, env, store, path) {
     let before;
     const p = await optPlanner(req, store);
     const { doc } = await update(store, K.event(r[1]), (d) => {
-      before = { title: d.event.title, date: d.event.date };
+      before = { title: d.event.title, date: d.event.date, gname: d.gname || '' };
       const acc = eventAccess(d, p), ops = Array.isArray(b.ops) ? b.ops : [];
       if (!acc.edit && ops.some((o) => o?.op === 'event.set' || o?.op === 'household.order')) throw new HttpError(403, ONLY_PLANNERS);
       if (!acc.creator && !acc.co && ops.some((o) => o?.op === 'event.reset')) throw new HttpError(403, 'Only the event’s organiser or a co-planner can reset the event.');
@@ -605,11 +607,11 @@ async function routeApi(req, env, store, path) {
       d.v = (d.v || 0) + 1;
       if (line) d.history = [...d.history, { t: Date.now(), who, text: line }].slice(-200);
     }, eventTtl);
-    if (doc.event.title !== before.title || doc.event.date !== before.date) {
+    if (doc.event.title !== before.title || doc.event.date !== before.date || (doc.gname || '') !== before.gname) {
       for (const pid of new Set([doc.by, ...(doc.planners || [])].filter(Boolean))) {
         await update(store, K.planner(pid), (p) => {
           const e = p.events.find((x) => x.id === doc.id);
-          if (e) Object.assign(e, { title: doc.event.title, date: doc.event.date });
+          if (e) Object.assign(e, { title: doc.event.title, date: doc.event.date, gname: doc.gname || '' });
         }).catch(() => {});
       }
     }
@@ -637,7 +639,7 @@ async function routeApi(req, env, store, path) {
     }, eventTtl);
     if (result === 'wrong') throw new HttpError(403, 'That PIN isn’t right.');
     await update(store, K.planner(p.id), (d) => {
-      if (!d.events.some((x) => x.id === doc.id)) d.events = [{ id: doc.id, title: doc.event.title, date: doc.event.date }, ...d.events].slice(0, LIMITS.events);
+      if (!d.events.some((x) => x.id === doc.id)) d.events = [{ id: doc.id, title: doc.event.title, date: doc.event.date, gname: doc.gname || '' }, ...d.events].slice(0, LIMITS.events);
     }).catch(() => {});
     return json(eventView(doc, p));
   }
