@@ -145,7 +145,7 @@ const OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5
 const CX = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
 const PENCIL = '<span class="edit" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg></span>';
 const stepbar = (n, t, m) => `<div class="stepbar"><div class="n">Step ${n}</div><div class="t">${esc(t)}</div>${m ? `<p>${m}</p>` : ''}</div>`;
-const ehead = (t, k, okLabel) => `<div class="sh"><div class="brand">${logo(k)}<h2>${esc(t)}</h2></div><div class="acts"><button type="button" class="okbtn" data-ok aria-label="${esc(okLabel)}">${OK}</button><button type="button" class="cxbtn" data-cancel aria-label="Cancel and discard changes">${CX}</button></div></div>`;
+const ehead = (t, k, okLabel, word) => `<div class="sh"><div class="brand">${logo(k)}<h2>${esc(t)}</h2></div><div class="acts"><button type="button" class="okbtn${word ? ' word' : ''}" data-ok${word ? '' : ` aria-label="${esc(okLabel)}"`}>${word ? esc(word) : OK}</button><button type="button" class="cxbtn" data-cancel aria-label="Cancel and discard changes">${CX}</button></div></div>`;
 const head = (t, back, k = 'rsvp') => back
   ? `<div class="sh"><button type="button" class="back" data-back>‹ Back</button>${CLOSE}</div><div class="brand" style="margin:8px 0 14px">${logo(k)}<h2 style="font-size:24px;letter-spacing:-.02em;margin:0">${esc(t)}</h2></div>`
   : `<div class="sh"><div class="brand">${logo(k)}<h2>${esc(t)}</h2></div>${CLOSE}</div>`;
@@ -637,8 +637,8 @@ const VIEWS = {
   },
   guests() {
     const how = view.how === 'scratch' ? 'Starting over with an empty list. ' : view.how === 'pick' ? 'Filled in from the guest lists you picked. People already on the event keep their answers. ' : '';
-    return ehead('Guest list', S.icon, 'Keep these guest list changes') + `<label class="f" for="gName">Guest list name<input id="gName" value="${esc(view.f.gname)}" maxlength="120"></label><p class="sub" style="margin:-4px 0 12px">You’ll find it under Guest lists on the home page.</p><div class="note-box" style="margin:4px 0 12px"><b>Changes to guests affect their RSVPs and the dishes they’re bringing.</b> Anyone you remove loses their RSVP and dishes.</div>
-      <p class="sub">${how}<span id="gCount">${guestCount()}</span>. Tap ✓ to keep these changes and go back to Edit event, then ✓ there to save. Tap ✕ to go back without changes.</p>
+    return ehead('Guest list', S.icon, 'Keep these guest list changes', 'Done') + `<label class="f" for="gName">Guest list name<input id="gName" value="${esc(view.f.gname)}" maxlength="120"></label><p class="sub" style="margin:-4px 0 12px">You’ll find it under Guest lists on the home page.</p><div class="note-box" style="margin:4px 0 12px"><b>Changes to guests affect their RSVPs and the dishes they’re bringing.</b> Anyone you remove loses their RSVP and dishes.</div>
+      <p class="sub">${how}<span id="gCount">${guestCount()}</span>. Tap Done to keep these changes and go back to Edit event, then ✓ there to save. Tap ✕ to go back without changes.</p>
       <div id="gHH">${guestRowsHTML()}</div><button type="button" class="plus" id="gAddHH">+ Add a household</button><p class="err" id="guErr"></p>`;
   },
   reset() {
