@@ -718,6 +718,7 @@ const VIEWS = {
     return head(gName(d), true, 'family') + `<p class="sub">From the event <b>${esc(d.event.title)}</b>${d.event.date ? ' · ' + esc(fmtWhen(d.event)) : ''}. ${pl(d.households.length, 'household')} · ${pl(n, 'person', 'people')}.</p>
       <ul class="rslist">${d.households.map((h) => `<li>${esc(h.people.map((p) => p.name).join(', '))}</li>`).join('') || '<li>No one on this guest list yet.</li>'}</ul>
       <button type="button" class="btn" id="elNew" style="margin-top:14px">Use a copy for a new event</button>
+      ${srcList(d) ? `<button type="button" class="btn sec" id="elUpd" style="margin-top:10px">Update “${esc(srcList(d).name)}”</button><p class="sub" style="margin:6px 0 0">The saved guest list this event started from. Other events that used it keep their own copies.</p>` : ''}
       <button type="button" class="btn sec" id="elCopy" style="margin-top:10px">Save a copy to my guest lists</button>
       <button type="button" class="btn sec" id="elOpen" style="margin-top:10px">Open the event</button>
       <p class="sub" style="margin-top:12px">To change who’s on it, open the event and tap Edit event, then Edit guest list.</p>`;
@@ -1167,6 +1168,22 @@ async function useEvList(eid) {
   XL.set(id, { id, name: gName(d), households: d.households.filter((h) => h.people.length).map((h) => h.people.map((p) => ({ name: p.name, ...(p.kid ? { kid: true } : {}) }))) });
   openBlank('saved'); view.f.fromList = id; view.f.lists = [id]; open(view);
 }
+// The saved guest list an event started from: only when it started from exactly one of this planner's lists.
+const srcList = (d) => (Array.isArray(d.lists) && d.lists.length === 1 ? lists().find((l) => l.id === d.lists[0]) || null : null);
+const evHH = (d) => d.households.filter((h) => h.people.length).map((h) => h.people.map((p) => ({ name: p.name.trim(), ...(p.kid ? { kid: true } : {}) })));
+function listDiff(oldHH, newHH) {
+  const k = (n) => n.trim().toLowerCase(), flat = (hh) => new Map(hh.flat().filter((p) => p.name.trim()).map((p) => [k(p.name), p]));
+  const a = flat(oldHH), b = flat(newHH), out = [];
+  const add = [...b.values()].filter((p) => !a.has(k(p.name))).map((p) => p.name), rm = [...a.values()].filter((p) => !b.has(k(p.name))).map((p) => p.name);
+  const kids = [...b.values()].filter((p) => a.has(k(p.name)) && !!a.get(k(p.name)).kid !== !!p.kid).map((p) => `${p.name} ${p.kid ? 'now marked as a child' : 'no longer marked as a child'}`);
+  if (add.length) out.push(`Adds: ${add.join(', ')}.`);
+  if (rm.length) out.push(`Removes: ${rm.join(', ')}.`);
+  if (kids.length) out.push(kids.join('. ') + '.');
+  const shape = (hh) => JSON.stringify(hh.map((h) => h.filter((p) => p.name.trim()).map((p) => k(p.name))).filter((h) => h.length));
+  if (!out.length && shape(oldHH) !== shape(newHH)) out.push('Changes how people are grouped into households, or their order.');
+  else if (out.length && shape(oldHH) !== shape(newHH) && !add.length && !rm.length) out.push('Also changes household groupings or order.');
+  return out;
+}
 async function openEvList(eid, back) {
   const v = { type: 'elist', eid, back }; open(v);
   try { v.doc = await api('GET', `/api/events/${eid}`); } catch (e) { v.err = e.message; }
@@ -1253,9 +1270,9 @@ function plannerIncludes(sel) {
 function openPlanner() { if (isOwner()) open({ type: 'planner', who: '', contact: '', code: '', sel: { lists: lists().map((l) => l.id), tpls: tpls().map((t) => t.id), events: [] } }); }
 
 // ---------- confirmations ----------
-function confirmBox(title, msg, okLabel, onOk) {
+function confirmBox(title, msg, okLabel, onOk, noLabel = 'Keep editing') {
   const w = document.createElement('div'); w.className = 'cwrap';
-  w.innerHTML = `<div class="cbox" role="alertdialog" aria-modal="true" aria-labelledby="cbT"><h3 id="cbT">${esc(title)}</h3><p>${esc(msg)}</p><div class="two"><button type="button" class="btn sec" data-cno>Keep editing</button><button type="button" class="btn red" data-cok>${esc(okLabel)}</button></div></div>`;
+  w.innerHTML = `<div class="cbox" role="alertdialog" aria-modal="true" aria-labelledby="cbT"><h3 id="cbT">${esc(title)}</h3><p>${esc(msg)}</p><div class="two"><button type="button" class="btn sec" data-cno>${esc(noLabel)}</button><button type="button" class="btn red" data-cok>${esc(okLabel)}</button></div></div>`;
   document.body.appendChild(w);
   w.querySelector('[data-cno]').onclick = () => w.remove();
   w.querySelector('[data-cok]').onclick = () => { w.remove(); onOk(); };
@@ -1453,6 +1470,16 @@ document.addEventListener('click', async (e) => {
     const d = view.doc;
     if (t.id === 'elNew') return useEvList(d.id);
     if (t.id === 'elCopy') return listFromEvent(view, d.households, gName(d));
+    if (t.id === 'elUpd') {
+      const src = srcList(d); if (!src) return;
+      const hh = evHH(d), diff = listDiff(src.households, hh);
+      if (!diff.length) return snack(`“${src.name}” already matches this event’s guest list`);
+      return confirmBox(`Update “${src.name}”?`, `${diff.join(' ')} The event and other events aren’t changed.`, 'Update', async () => {
+        const next = clone(lists()), i = next.findIndex((l) => l.id === src.id); if (i < 0) return;
+        next[i] = { ...next[i], households: hh };
+        try { await saveLists(next); snack(`“${src.name}” updated`); redraw(true); } catch (e) { snack(e.message); }
+      }, 'Cancel');
+    }
     if (t.id === 'elOpen') { close(); EID = d.id; go(eventLink(EID)); await loadEvent(); render(); $('app').scrollTop = 0; if (needWho()) open({ type: 'who' }); return; }
   }
   if (view?.type === 'startSaved') {
