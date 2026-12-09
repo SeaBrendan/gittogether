@@ -238,6 +238,8 @@ function render() {
   $('evDetails').hidden = !det; $('evDetails').innerHTML = det ? ICON_INFO + `<span>${esc(det)}</span>` : '';
   const invP = S.households.reduce((n, h) => n + h.people.length, 0);
   $('evInv').hidden = !invP; $('evInv').innerHTML = `${ICON_PEOPLE}<span><b>${invP}</b> invited · ${pl(S.households.length, 'household')}</span>`;
+  const coming = S.households.reduce((n, h) => n + h.people.filter((p) => p.status === 'going').length, 0);
+  $('evCome').hidden = !invP; $('evCome').innerHTML = `${ICON_RSVP}<span><b>${coming}</b> coming so far<small>Tap <b>Who’s coming</b> below for details</small></span>`;
   $('meName').innerHTML = me ? `Responding as <b>${esc(me)}</b>` : 'Responding as: <b>not chosen yet</b>';
   $('meBtn').textContent = me ? 'Change user' : 'Choose who you are';
   const T = tally();
@@ -264,6 +266,7 @@ function render() {
 // ---------- the RSVP on the event page ----------
 const rforBtn = (h) => `<button type="button" class="rfor" data-rfor="${esc(h.id)}">RSVP for ${esc(h.people.length > 1 ? `${h.people[0].name}’s household` : h.people[0]?.name || 'this household')}</button>`;
 const ICON_PEOPLE = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="17" cy="9" r="2.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M17 14.5c2.4.3 4 2.2 4 4.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+const ICON_RSVP = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 const ICON_HOUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5L12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICON_INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.5" r="1.3" fill="currentColor"/></svg>';
