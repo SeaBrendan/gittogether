@@ -251,10 +251,10 @@ function render() {
   const names = (h) => { const y = youAt(h); return h.people.map((p, i) => `<span class="nm ${p.status}"><span class="dot ${p.status}"></span>${esc(p.name)}${i === 0 ? CDOT : ''}${i === y ? ' <span class="you">YOU</span>' : ''}</span>`).join(''); };
   const waitOthers = waitingH.filter((h) => h !== my);
   $('list').innerHTML = [...(my ? [my] : []), ...S.households.filter((h) => h !== my && !waitingH.includes(h))].map((h) => {
-    const going = h.people.filter((p) => p.status === 'going').length, none = h.people.every((p) => p.status === 'pending');
+    const going = h.people.filter((p) => p.status === 'going').length, maybe = h.people.filter((p) => p.status === 'maybe').length, none = h.people.every((p) => p.status === 'pending');
     const ds = S.dishes.filter((d) => d.hid === h.id);
     return `<li><div class="row static" data-id="${esc(h.id)}">
-      <div class="a"><span class="names">${names(h)}</span><span class="cnt">${going ? going + ' going' : none ? 'No reply yet' : 'not coming'}</span></div>
+      <div class="a"><span class="names">${names(h)}</span><span class="cnt">${going || maybe ? `${going} going${maybe ? `<span class="cmaybe">${maybe} maybe</span>` : ''}` : none ? 'No reply yet' : 'not coming'}</span></div>
       ${ds.length ? `<div class="food">${ds.map((d) => `<div><b>${esc(d.title)}</b> · ${esc(catName(d.cat))}</div>`).join('')}</div>` : '<div class="none">Not bringing anything yet</div>'}
       ${rforBtn(h)}
     </div></li>`;
